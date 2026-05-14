@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}Plainville Transparency{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            navy: { DEFAULT: '#1e3a5f', light: '#2d5286', dark: '#142840' }
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-gray-50 text-gray-900 min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-[#1e3a5f] text-white shadow-md">
+    <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
+      <a href="/" class="text-lg font-bold tracking-tight hover:opacity-90 leading-tight">
+        Plainville, MA<br>
+        <span class="text-sm font-normal text-blue-200">Government Transparency</span>
+      </a>
+      <nav class="flex items-center gap-6 text-sm font-medium">
+        <a href="/" class="hover:text-blue-200 transition-colors">Home</a>
+        <a href="/search" class="hover:text-blue-200 transition-colors">Search</a>
+        <a href="/game" class="hover:text-blue-200 transition-colors">Game</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Page content -->
+  <main class="max-w-5xl mx-auto px-4 py-8 flex-1 w-full">
+    {% block content %}{% endblock %}
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-gray-200 bg-white text-sm text-gray-500">
+    <div class="max-w-5xl mx-auto px-4 py-6 space-y-1">
+      <p>
+        Government documents sourced from
+        <a href="https://www.plainville.ma.us" target="_blank" rel="noopener"
+           class="text-blue-700 underline hover:text-blue-900">plainville.ma.us</a>.
+        This is an independent transparency project — not an official government site.
+      </p>
+      <p class="text-gray-400">
+        AI-generated summaries are automatically produced and may contain errors.
+        Always refer to the original document for authoritative information.
+      </p>
+    </div>
+  </footer>
+
+</body>
+</html>

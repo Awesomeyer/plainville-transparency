@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Plainville Transparency — Home{% endblock %}
+
+{% block content %}
+
+<!-- Hero -->
+<div class="mb-8">
+  <h1 class="text-2xl font-bold text-gray-900 mb-2">Plainville Town Meeting Documents</h1>
+  <p class="text-gray-600 max-w-2xl">
+    Browse agendas, minutes, and reports from Plainville's governing bodies.
+    Documents are sourced from the town website and updated regularly.
+  </p>
+</div>
+
+<!-- Search bar -->
+<form action="/search" method="get" class="mb-10">
+  <div class="flex gap-2 max-w-xl">
+    <input
+      type="search"
+      name="q"
+      placeholder="Search documents..."
+      class="flex-1 border border-gray-300 rounded-lg px-4 py-2 text-sm
+             focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+    />
+    <button
+      type="submit"
+      class="bg-[#1e3a5f] text-white px-5 py-2 rounded-lg text-sm font-medium
+             hover:bg-[#2d5286] transition-colors"
+    >
+      Search
+    </button>
+  </div>
+</form>
+
+<!-- Body count -->
+<div class="mb-4 flex items-center justify-between">
+  <h2 class="text-lg font-semibold text-gray-700">
+    Governing Bodies
+    <span class="ml-2 text-sm font-normal text-gray-400">({{ bodies | length }} bodies)</span>
+  </h2>
+</div>
+
+{% if bodies %}
+<!-- Body cards grid -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+  {% for body in bodies %}
+  <a href="{{ body.url }}"
+     class="block bg-white border border-gray-200 rounded-lg p-4 hover:border-blue-400
+            hover:shadow-sm transition-all group">
+    <div class="font-semibold text-gray-900 group-hover:text-blue-700 transition-colors mb-1 leading-tight">
+      {{ body.body_slug }}
+    </div>
+    <div class="text-xs text-gray-500 flex items-center gap-3">
+      <span>{{ body.doc_count }} document{{ 's' if body.doc_count != 1 }}</span>
+      {% if body.latest_date %}
+        <span class="text-gray-300">|</span>
+        <span>Latest: {{ body.latest_date }}</span>
+      {% endif %}
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="text-gray-500 py-8 text-center">No documents found in the database yet.</div>
+{% endif %}
+
+{% endblock %}
