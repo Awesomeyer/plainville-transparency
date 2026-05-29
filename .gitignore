@@ -10,3 +10,5 @@ venv/
 .pytest_cache/
 dist/
 *.egg-info/
+tmp/
+.venv-old/
