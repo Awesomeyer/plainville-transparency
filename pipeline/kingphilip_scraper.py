@@ -29,6 +29,13 @@ import requests
 from bs4 import BeautifulSoup
 
 from pipeline.db import ensure_body, get_db, insert_document, url_already_fetched
+from pipeline.source_checks import (
+    SourceCheckResult,
+    check_mode,
+    make_run_id,
+    record_source_check_result,
+    source_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +149,15 @@ def run(
     dry_run: bool = False,
     year_filter: int | None = None,
     recent_only: bool = False,
-) -> None:
+    run_id: str | None = None,
+) -> SourceCheckResult:
+    result = SourceCheckResult(
+        run_id=run_id or make_run_id(),
+        source_key=source_key(SCRAPER_NAME, BODY_SLUG),
+        scraper_name=SCRAPER_NAME,
+        body_slug=BODY_SLUG,
+        check_mode=check_mode(dry_run=dry_run, recent_only=recent_only),
+    )
     session = requests.Session()
     session.headers["User-Agent"] = (
         "PlainvilleTransparencyBot/1.0 (civic transparency project; contact: see site)"
@@ -164,11 +179,18 @@ def run(
         links = [lnk for lnk in links if lnk["meeting_date"] == most_recent]
         logger.info("recent_only=True — limiting to most recent meeting (%s)", most_recent)
 
+    result.meetings_found = len({lnk["meeting_date"] for lnk in links})
+    for lnk in links:
+        result.note_document(
+            meeting_date=lnk["meeting_date"].isoformat(),
+            source_url=lnk["url"],
+        )
+
     if dry_run:
         for lnk in sorted(links, key=lambda x: x["meeting_date"]):
             print(f"  {lnk['meeting_date']}  {lnk['doc_type']:<15}  {lnk['title'][:60]}")
         print(f"\n[dry-run] {len(links)} documents found — nothing written.")
-        return
+        return result.finish()
 
     db = get_db(db_path)
     ensure_body(db, BODY_SLUG)
@@ -180,6 +202,7 @@ def run(
     for lnk in links:
         if url_already_fetched(db, lnk["url"]):
             skipped += 1
+            result.documents_skipped += 1
             continue
 
         try:
@@ -195,16 +218,24 @@ def run(
                 },
             )
             new_docs += 1
+            result.documents_inserted += 1
             logger.info(
                 "  + %s  %-15s  doc_id=%d  %s",
-                lnk["meeting_date"], lnk["doc_type"], doc_id, lnk["title"][:50],
+                lnk["meeting_date"],
+                lnk["doc_type"],
+                doc_id,
+                lnk["title"][:50],
             )
         except Exception as exc:
             errors += 1
+            result.errors.append(f"insert error {lnk['url']}: {exc}")
             logger.error("  ! Error inserting %s: %s", lnk["url"], exc)
 
+    result.finish()
+    record_source_check_result(db, result)
     db.close()
     print(f"\nDone.  {new_docs} new documents, {skipped} already present, {errors} errors.")
+    return result
 
 
 # ---------------------------------------------------------------------------

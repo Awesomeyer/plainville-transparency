@@ -34,6 +34,13 @@ except ImportError as _e:
     sys.exit(f"Missing dependency: {_e}\nInstall with: pip install requests beautifulsoup4")
 
 from pipeline.db import DB, ensure_body, get_db, insert_document, url_already_fetched
+from pipeline.source_checks import (
+    SourceCheckResult,
+    check_mode,
+    make_run_id,
+    record_source_check_result,
+    source_key,
+)
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -42,6 +49,7 @@ UPDATE_ENDPOINT = "https://www.plainville.ma.us/AgendaCenter/UpdateCategoryList"
 SCRAPER_NAME = "civicplus_plainville"
 DEFAULT_RATE_LIMIT_S = 1.5
 MAX_RETRIES = 3
+CIVICPLUS_PRIORITY_BODIES = ("Select Board", "Planning Board")
 
 # Known mismatches between CivicPlus category names and body slugs in the DB.
 BODY_NAME_OVERRIDES: dict[str, str] = {
@@ -54,51 +62,53 @@ BODY_NAME_OVERRIDES: dict[str, str] = {
 # Some CivicPlus categories are shared public-notice boards that publish
 # agendas for multiple Plainville bodies.  The scraper infers the true body
 # from the document title rather than the category name.
-_SHARED_NOTICE_CATEGORIES: frozenset[str] = frozenset({
-    "Bi-County Collaborative",
-    "Select Board",
-})
+_SHARED_NOTICE_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "Bi-County Collaborative",
+        "Select Board",
+    }
+)
 
 # Title-prefix → body_slug mapping used when resolving shared notice-board docs.
 _TITLE_BODY_PATTERNS: list[tuple[str, str]] = [
-    ("Bi-County Collaborative",  "Bi-County Collaborative"),
-    ("Bi-County",                "Bi-County Collaborative"),
-    ("Bi Country",               "Bi-County Collaborative"),
-    ("Bi- County",               "Bi-County Collaborative"),
-    ("Select Board",             "Select Board"),
-    ("Board of Assessors",       "Board of Assessors"),
-    ("Board of Health",          "Board of Health"),
-    ("Board of Library Trustees","Board of Library Trustees"),
-    ("Board of Registrars",      "Board of Registrars"),
+    ("Bi-County Collaborative", "Bi-County Collaborative"),
+    ("Bi-County", "Bi-County Collaborative"),
+    ("Bi Country", "Bi-County Collaborative"),
+    ("Bi- County", "Bi-County Collaborative"),
+    ("Select Board", "Select Board"),
+    ("Board of Assessors", "Board of Assessors"),
+    ("Board of Health", "Board of Health"),
+    ("Board of Library Trustees", "Board of Library Trustees"),
+    ("Board of Registrars", "Board of Registrars"),
     ("Charter Review Committee", "Charter Review Committee"),
-    ("Community Preservation",   "Community Preservation Committee"),
-    ("Conservation Commission",  "Conservation Commission"),
-    ("Council on Aging",         "Council on Aging"),
-    ("Finance Committee",        "Finance Committee"),
-    ("Plainville Historical",    "Historical Commission"),
-    ("Historical Commission",    "Historical Commission"),
-    ("Plainville Housing",       "Housing Authority"),
-    ("Keep Plainville Beautiful","Keep Plainville Beautiful"),
-    ("Local MA Cultural",        "Local Massachusetts Cultural Council"),
-    ("Master Plan Committee",    "Master Plan Committee"),
-    ("Metacomet",                "Metacomet Emergency Communications Center Board"),
-    ("MECC Board",               "Metacomet Emergency Communications Center Board"),
-    ("Open Space",               "Open Space & Recreation Committee"),
-    ("Park Commissioners",       "Park Commissioners"),
-    ("Permanent Building",       "Permanent Building & Maintenance Committee"),
-    ("Planning Board",           "Planning Board"),
+    ("Community Preservation", "Community Preservation Committee"),
+    ("Conservation Commission", "Conservation Commission"),
+    ("Council on Aging", "Council on Aging"),
+    ("Finance Committee", "Finance Committee"),
+    ("Plainville Historical", "Historical Commission"),
+    ("Historical Commission", "Historical Commission"),
+    ("Plainville Housing", "Housing Authority"),
+    ("Keep Plainville Beautiful", "Keep Plainville Beautiful"),
+    ("Local MA Cultural", "Local Massachusetts Cultural Council"),
+    ("Master Plan Committee", "Master Plan Committee"),
+    ("Metacomet", "Metacomet Emergency Communications Center Board"),
+    ("MECC Board", "Metacomet Emergency Communications Center Board"),
+    ("Open Space", "Open Space & Recreation Committee"),
+    ("Park Commissioners", "Park Commissioners"),
+    ("Permanent Building", "Permanent Building & Maintenance Committee"),
+    ("Planning Board", "Planning Board"),
     ("Plainville School Committee", "School Committee"),
-    ("Redevelopment Authority",  "Redevelopment Authority"),
-    ("Taxation Aid",             "Taxation Aid Committee"),
-    ("Town Clerk",               "Town Clerk & Board of Registrars"),
-    ("Zoning Board of Appeals",  "Zoning Board of Appeals"),
-    ("Annual Town",              "Elections & Town Meetings"),
-    ("Emergency Management",     "Emergency Management Committee"),
-    ("B. H. Wood School Council","B.H. Wood School Council"),
+    ("Redevelopment Authority", "Redevelopment Authority"),
+    ("Taxation Aid", "Taxation Aid Committee"),
+    ("Town Clerk", "Town Clerk & Board of Registrars"),
+    ("Zoning Board of Appeals", "Zoning Board of Appeals"),
+    ("Annual Town", "Elections & Town Meetings"),
+    ("Emergency Management", "Emergency Management Committee"),
+    ("B. H. Wood School Council", "B.H. Wood School Council"),
     ("B.H. Wood School Council", "B.H. Wood School Council"),
-    ("Anna Ware Jackson",        "Anna Ware Jackson School Council"),
-    ("Committee to Appoint",     "Committee to Appoint a Tri-County School Committee Member"),
-    ("School Regionalization",   "School Regionalization Committee"),
+    ("Anna Ware Jackson", "Anna Ware Jackson School Council"),
+    ("Committee to Appoint", "Committee to Appoint a Tri-County School Committee Member"),
+    ("School Regionalization", "School Regionalization Committee"),
     (
         "Bristol County Public Health Emergency Preparedness Executive",
         "Bristol County Public Health Emergency Preparedness Executive Committee",
@@ -115,16 +125,16 @@ _TITLE_BODY_PATTERNS: list[tuple[str, str]] = [
         "Eastern Regional Commission",
         "Eastern Regional Commission on the Status of Women & Girls",
     ),
-    ("GATRA",           "Greater Attleboro Taunton Regional Transit Authority"),
-    ("Greater Attleboro","Greater Attleboro Taunton HOME Consortium"),
-    ("KP Regional",     "KP Regional Town Administrators/Managers"),
+    ("GATRA", "Greater Attleboro Taunton Regional Transit Authority"),
+    ("Greater Attleboro", "Greater Attleboro Taunton HOME Consortium"),
+    ("KP Regional", "KP Regional Town Administrators/Managers"),
     ("Massachusetts Gaming", "Massachusetts Gaming Commission"),
-    ("Metro South",     "Metro South / West Workforce Development Board"),
-    ("Norfolk County Advisory Board",   "Norfolk County Advisory Board"),
-    ("Norfolk County Commissioners",    "Norfolk County Commissioners"),
-    ("Norfolk County Mosquito",         "Norfolk County Mosquito Control District Commission"),
-    ("Norfolk County Retirement",       "Norfolk County Retirement Board"),
-    ("North Attleborough",              "North Attleborough Plainville Health Group"),
+    ("Metro South", "Metro South / West Workforce Development Board"),
+    ("Norfolk County Advisory Board", "Norfolk County Advisory Board"),
+    ("Norfolk County Commissioners", "Norfolk County Commissioners"),
+    ("Norfolk County Mosquito", "Norfolk County Mosquito Control District Commission"),
+    ("Norfolk County Retirement", "Norfolk County Retirement Board"),
+    ("North Attleborough", "North Attleborough Plainville Health Group"),
     ("SRPEDD", "SRPEDD Southeastern Regional Planning Economic Development District"),
 ]
 
@@ -172,6 +182,18 @@ class ScraperStats:
     documents_inserted: int = 0
     documents_skipped_dedup: int = 0
     errors: list[str] = field(default_factory=list)
+    body_stats: dict[str, BodyScrapeStats] = field(default_factory=dict)
+
+
+@dataclass
+class BodyScrapeStats:
+    meetings_found: int = 0
+    documents_found: int = 0
+    documents_inserted: int = 0
+    documents_skipped: int = 0
+    errors: list[str] = field(default_factory=list)
+    latest_document_date: str | None = None
+    latest_source_url: str | None = None
 
 
 # ── Utility functions ─────────────────────────────────────────────────────────
@@ -239,6 +261,7 @@ class CivicPlusScraper:
         self.db = db
         self.rate_limit_s = rate_limit_s
         self.dry_run = dry_run
+        self.body_filter_label = body_filter
         self.body_filter = body_filter.lower() if body_filter else None
         self.year_filter = year_filter
         self.recent_only = recent_only
@@ -246,14 +269,41 @@ class CivicPlusScraper:
         self._csrf_token: str | None = None
         self._last_request_time: float = 0.0
         self._session = requests.Session()
-        self._session.headers.update({
-            "User-Agent": (
-                "PlainvilleTransparencyBot/1.0 (public-interest civic data project)"
-            )
-        })
+        self._session.headers.update(
+            {"User-Agent": ("PlainvilleTransparencyBot/1.0 (public-interest civic data project)")}
+        )
         self._logger = logging.getLogger(__name__)
 
     # ── HTTP helpers ──────────────────────────────────────────────────────────
+
+    def _body_stats(self, body_slug: str) -> BodyScrapeStats:
+        return self.stats.body_stats.setdefault(body_slug, BodyScrapeStats())
+
+    def _body_for_meeting(self, meeting: MeetingRecord) -> str:
+        if meeting.category_name in _SHARED_NOTICE_CATEGORIES:
+            return resolve_body_from_title(meeting.agenda_title) or meeting.category_name
+        return meeting.category_name
+
+    def _matches_body_filter(self, body_slug: str) -> bool:
+        return self.body_filter is None or self.body_filter in body_slug.lower()
+
+    def _note_document_seen(
+        self,
+        body_slug: str,
+        *,
+        meeting_date: date,
+        source_url: str,
+    ) -> BodyScrapeStats:
+        body_stats = self._body_stats(body_slug)
+        body_stats.documents_found += 1
+        meeting_date_text = meeting_date.isoformat()
+        if (
+            body_stats.latest_document_date is None
+            or meeting_date_text > body_stats.latest_document_date
+        ):
+            body_stats.latest_document_date = meeting_date_text
+            body_stats.latest_source_url = source_url
+        return body_stats
 
     def _throttle(self) -> None:
         elapsed = time.monotonic() - self._last_request_time
@@ -313,9 +363,8 @@ class CivicPlusScraper:
         if tag and tag.get("value"):
             self._csrf_token = str(tag["value"])
             return
-        token = (
-            resp.cookies.get("__RequestVerificationToken")
-            or self._session.cookies.get("__RequestVerificationToken")
+        token = resp.cookies.get("__RequestVerificationToken") or self._session.cookies.get(
+            "__RequestVerificationToken"
         )
         if token:
             self._csrf_token = token
@@ -355,6 +404,13 @@ class CivicPlusScraper:
         self.stats.categories_found = len(result)
         return result
 
+    def extract_category_html(self, html: str, cat_id: int) -> str:
+        soup = BeautifulSoup(html, "html.parser")
+        section = soup.find("div", id=f"cat{cat_id}")
+        if not section:
+            return html
+        return str(section)
+
     # ── Phase 3: Year iteration ───────────────────────────────────────────────
 
     def fetch_year_html(self, cat_id: int, year: int) -> str:
@@ -370,7 +426,9 @@ class CivicPlusScraper:
         if resp.status_code in (400, 403) and self._csrf_token:
             self._logger.debug(
                 "CSRF-protected response (%d) for cat %d/%d; retrying without token",
-                resp.status_code, cat_id, year,
+                resp.status_code,
+                cat_id,
+                year,
             )
             resp = self._post(UPDATE_ENDPOINT, data={"catID": cat_id, "year": year})
 
@@ -444,22 +502,37 @@ class CivicPlusScraper:
         doc_url: str,
         doc_title: str | None,
     ) -> None:
+        body_slug = self._body_for_meeting(meeting)
+        if not self._matches_body_filter(body_slug):
+            self._logger.debug(
+                "SKIP (resolved body %r does not match filter %r)",
+                body_slug,
+                self.body_filter_label,
+            )
+            return
+
+        body_stats = self._note_document_seen(
+            body_slug,
+            meeting_date=meeting.meeting_date,
+            source_url=doc_url,
+        )
+
         if url_already_fetched(self.db, doc_url):
             self._logger.debug("SKIP (already fetched): %s", doc_url)
             self.stats.documents_skipped_dedup += 1
+            body_stats.documents_skipped += 1
             return
-
-        if meeting.category_name in _SHARED_NOTICE_CATEGORIES:
-            body_slug = resolve_body_from_title(meeting.agenda_title) or meeting.category_name
-        else:
-            body_slug = meeting.category_name
 
         if self.dry_run:
             self._logger.info(
                 "[DRY RUN] Would insert %s %s %s -> %s",
-                body_slug, doc_type, meeting.meeting_date.isoformat(), doc_url,
+                body_slug,
+                doc_type,
+                meeting.meeting_date.isoformat(),
+                doc_url,
             )
             self.stats.documents_inserted += 1
+            body_stats.documents_inserted += 1
             return
 
         ensure_body(self.db, body_slug)
@@ -476,13 +549,18 @@ class CivicPlusScraper:
                 },
             )
             self.stats.documents_inserted += 1
+            body_stats.documents_inserted += 1
             self._logger.info(
-                "Inserted [%d] %s %s %s", doc_id, body_slug, doc_type,
+                "Inserted [%d] %s %s %s",
+                doc_id,
+                body_slug,
+                doc_type,
                 meeting.meeting_date.isoformat(),
             )
         except Exception as exc:
             self._logger.error("Failed to insert %s: %s", doc_url, exc)
             self.stats.errors.append(f"insert error {doc_url}: {exc}")
+            body_stats.errors.append(f"insert error {doc_url}: {exc}")
 
     # ── Orchestration ─────────────────────────────────────────────────────────
 
@@ -520,12 +598,13 @@ class CivicPlusScraper:
                 try:
                     first_year = cat.years[0] if cat.years else current_year
                     if year == current_year and year == first_year:
-                        year_html = index_html
+                        year_html = self.extract_category_html(index_html, cat.cat_id)
                     else:
                         year_html = self.fetch_year_html(cat.cat_id, year)
                 except Exception as exc:
                     self._logger.error("Failed to fetch %s/%d: %s", cat.name, year, exc)
                     self.stats.errors.append(f"{cat.name}/{year}: {exc}")
+                    self._body_stats(cat.name).errors.append(f"{cat.name}/{year}: {exc}")
                     continue
 
                 meetings = self.parse_meetings(year_html, cat.name)
@@ -538,7 +617,11 @@ class CivicPlusScraper:
                         "  recent_only=True — %s limited to %s", cat.name, most_recent
                     )
 
-                self.stats.meetings_found += len(meetings)
+                for meeting in meetings:
+                    body_slug = self._body_for_meeting(meeting)
+                    if self._matches_body_filter(body_slug):
+                        self.stats.meetings_found += 1
+                        self._body_stats(body_slug).meetings_found += 1
 
                 for meeting in meetings:
                     if meeting.agenda_url:
@@ -553,6 +636,44 @@ class CivicPlusScraper:
                     break  # only need current year for each category
 
         return self.stats
+
+    def source_check_results(self, run_id: str | None = None) -> list[SourceCheckResult]:
+        check_run_id = run_id or make_run_id()
+        body_slugs = set(self.stats.body_stats)
+        if self.body_filter_label:
+            body_slugs.add(self.body_filter_label)
+        if self.body_filter is None:
+            body_slugs.update(CIVICPLUS_PRIORITY_BODIES)
+
+        results: list[SourceCheckResult] = []
+        for body_slug in sorted(body_slugs):
+            body_stats = self.stats.body_stats.get(body_slug, BodyScrapeStats())
+            result = SourceCheckResult(
+                run_id=check_run_id,
+                source_key=source_key(SCRAPER_NAME, body_slug),
+                scraper_name=SCRAPER_NAME,
+                body_slug=body_slug,
+                check_mode=check_mode(dry_run=self.dry_run, recent_only=self.recent_only),
+                meetings_found=body_stats.meetings_found,
+                documents_found=body_stats.documents_found,
+                documents_inserted=body_stats.documents_inserted,
+                documents_skipped=body_stats.documents_skipped,
+                errors=body_stats.errors.copy(),
+                latest_document_date=body_stats.latest_document_date,
+                latest_source_url=body_stats.latest_source_url,
+            )
+            if self.stats.errors and not self.stats.body_stats:
+                result.errors.extend(self.stats.errors)
+            results.append(result.finish())
+        return results
+
+    def record_source_checks(self, run_id: str | None = None) -> list[SourceCheckResult]:
+        if self.dry_run:
+            return []
+        results = self.source_check_results(run_id=run_id)
+        for result in results:
+            record_source_check_result(self.db, result)
+        return results
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
@@ -581,7 +702,9 @@ def main() -> None:
     logger = setup_logging(args.log_level)
     logger.info(
         "Starting CivicPlus scraper  body=%r  year=%s  dry_run=%s",
-        args.body, args.year, args.dry_run,
+        args.body,
+        args.year,
+        args.dry_run,
     )
 
     try:
@@ -598,6 +721,7 @@ def main() -> None:
             year_filter=args.year,
         )
         stats = scraper.run()
+        scraper.record_source_checks()
     finally:
         db.close()
 

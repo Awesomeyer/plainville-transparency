@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+from dataclasses import dataclass
 from datetime import date
 
 from apscheduler.schedulers.blocking import BlockingScheduler
@@ -34,6 +35,8 @@ from pipeline import boarddocs_scraper, kingphilip_scraper
 from pipeline.civicplus_scraper import CivicPlusScraper
 from pipeline.db import get_db
 from pipeline.digest import EmailConfig, check_kp_alert, send_weekly_digest
+from pipeline.kp_videos import discover_kp_meeting_videos
+from pipeline.source_checks import SourceCheckResult, make_run_id
 from pipeline.summarize import run_summarizer
 
 load_dotenv(override=True)
@@ -45,6 +48,31 @@ _SUMMARIZE_LIMIT = int(os.environ.get("SUMMARIZE_LIMIT", "20"))
 _DAILY_HOUR = int(os.environ.get("SCHEDULER_DAILY_HOUR", "8"))
 _WEEKLY_DAY = os.environ.get("SCHEDULER_WEEKLY_DAY", "sun").lower()[:3]
 _TIMEZONE = "America/New_York"
+_CIVICPLUS_SCHEDULED_BODIES = ("Select Board", "Planning Board")
+_SCHEDULED_SUMMARY_BODIES = (
+    "King Philip School Committee",
+    "Plainville School Committee",
+    "Select Board",
+    "Planning Board",
+)
+_EXPECTED_SOURCE_CHECK_BODIES = frozenset(_SCHEDULED_SUMMARY_BODIES)
+
+
+@dataclass(frozen=True)
+class SchedulerRunStatus:
+    failed_phases: tuple[str, ...] = ()
+    source_check_count: int = 0
+    missing_source_check_bodies: tuple[str, ...] = ()
+    failed_source_check_bodies: tuple[str, ...] = ()
+    email_config_missing: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return not self.failed_phases
+
+    @property
+    def exit_code(self) -> int:
+        return 0 if self.ok else 1
 
 
 def _is_weekly_day() -> bool:
@@ -57,28 +85,56 @@ def _is_weekly_day() -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _phase_scrape() -> None:
+def _phase_scrape() -> list[SourceCheckResult]:
     logger.info("--- Phase 1: scraping (recent_only=True) ---")
+    source_check_run_id = make_run_id()
+    results: list[SourceCheckResult] = []
     db = get_db(_DB_PATH)
     try:
-        boarddocs_scraper.run(db_path=_DB_PATH, recent_only=True)
-        CivicPlusScraper(db=db, recent_only=True).run()
-        kingphilip_scraper.run(db_path=_DB_PATH, recent_only=True)
+        results.append(
+            boarddocs_scraper.run(
+                db_path=_DB_PATH,
+                recent_only=True,
+                run_id=source_check_run_id,
+            )
+        )
+        for body_slug in _CIVICPLUS_SCHEDULED_BODIES:
+            civicplus = CivicPlusScraper(db=db, body_filter=body_slug, recent_only=True)
+            civicplus.run()
+            results.extend(civicplus.record_source_checks(run_id=source_check_run_id))
+        results.append(
+            kingphilip_scraper.run(
+                db_path=_DB_PATH,
+                recent_only=True,
+                run_id=source_check_run_id,
+            )
+        )
+    finally:
+        db.close()
+    return results
+
+
+def _phase_summarize() -> None:
+    logger.info("--- Phase 2: summarizing priority bodies (limit=%d each) ---", _SUMMARIZE_LIMIT)
+    db = get_db(_DB_PATH)
+    try:
+        for body_slug in _SCHEDULED_SUMMARY_BODIES:
+            run_summarizer(db, body_slug=body_slug, limit=_SUMMARIZE_LIMIT)
     finally:
         db.close()
 
 
-def _phase_summarize() -> None:
-    logger.info("--- Phase 2: summarizing (limit=%d) ---", _SUMMARIZE_LIMIT)
+def _phase_video_discovery() -> None:
+    logger.info("--- Phase 3: discovering KP meeting videos ---")
     db = get_db(_DB_PATH)
     try:
-        run_summarizer(db, limit=_SUMMARIZE_LIMIT)
+        discover_kp_meeting_videos(db)
     finally:
         db.close()
 
 
 def _phase_alert_and_digest(send_digest: bool, config: EmailConfig) -> None:
-    logger.info("--- Phase 3: alert%s ---", " + digest" if send_digest else "")
+    logger.info("--- Phase 4: alert%s ---", " + digest" if send_digest else "")
     db = get_db(_DB_PATH)
     try:
         check_kp_alert(db, config)
@@ -93,7 +149,23 @@ def _phase_alert_and_digest(send_digest: bool, config: EmailConfig) -> None:
 # ---------------------------------------------------------------------------
 
 
-def run_job(*, force_digest: bool = False) -> None:
+def _source_check_evidence_failures(
+    results: list[SourceCheckResult],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    by_body = {result.body_slug: result for result in results}
+    missing = tuple(sorted(_EXPECTED_SOURCE_CHECK_BODIES - set(by_body)))
+    failed = tuple(
+        sorted(
+            result.body_slug
+            for result in results
+            if result.body_slug in _EXPECTED_SOURCE_CHECK_BODIES
+            and result.status not in {"success", "partial"}
+        )
+    )
+    return missing, failed
+
+
+def run_job(*, force_digest: bool = False) -> SchedulerRunStatus:
     """
     Full pipeline run. Sends weekly digest if today is the configured weekly
     day or *force_digest* is True.
@@ -103,29 +175,71 @@ def run_job(*, force_digest: bool = False) -> None:
         "=== Pipeline run starting (digest=%s) ===",
         "yes" if send_digest else "no",
     )
+    failed_phases: list[str] = []
+    source_check_results: list[SourceCheckResult] = []
+    missing_source_check_bodies: tuple[str, ...] = ()
+    failed_source_check_bodies: tuple[str, ...] = ()
+    email_config_missing = False
 
     try:
-        _phase_scrape()
+        source_check_results = _phase_scrape()
     except Exception:
-        logger.exception("Scrape phase failed — continuing to summarize")
+        logger.exception("Scrape phase failed; continuing to summarize")
+        failed_phases.append("scrape")
+    else:
+        missing_source_check_bodies, failed_source_check_bodies = _source_check_evidence_failures(
+            source_check_results
+        )
+        if missing_source_check_bodies or failed_source_check_bodies:
+            logger.error(
+                "Source-check evidence incomplete (missing=%s, failed=%s)",
+                ", ".join(missing_source_check_bodies) or "none",
+                ", ".join(failed_source_check_bodies) or "none",
+            )
+            failed_phases.append("source_check_evidence")
 
     try:
         _phase_summarize()
     except Exception:
-        logger.exception("Summarize phase failed — continuing to alert/digest")
+        logger.exception("Summarize phase failed; continuing to alert/digest")
+        failed_phases.append("summarize")
+
+    try:
+        _phase_video_discovery()
+    except Exception:
+        logger.exception("KP video discovery phase failed; continuing to alert/digest")
+        failed_phases.append("video_discovery")
 
     try:
         config = EmailConfig.from_env()
     except ValueError as exc:
-        logger.error("Email config missing (%s) — skipping alert/digest", exc)
-        return
+        logger.error("Email config missing (%s); skipping alert/digest", exc)
+        email_config_missing = True
+        status = SchedulerRunStatus(
+            failed_phases=tuple(failed_phases),
+            source_check_count=len(source_check_results),
+            missing_source_check_bodies=missing_source_check_bodies,
+            failed_source_check_bodies=failed_source_check_bodies,
+            email_config_missing=email_config_missing,
+        )
+        logger.info("=== Pipeline run complete (ok=%s) ===", status.ok)
+        return status
 
     try:
         _phase_alert_and_digest(send_digest, config)
     except Exception:
         logger.exception("Alert/digest phase failed")
+        failed_phases.append("alert_digest")
 
-    logger.info("=== Pipeline run complete ===")
+    status = SchedulerRunStatus(
+        failed_phases=tuple(failed_phases),
+        source_check_count=len(source_check_results),
+        missing_source_check_bodies=missing_source_check_bodies,
+        failed_source_check_bodies=failed_source_check_bodies,
+        email_config_missing=email_config_missing,
+    )
+    logger.info("=== Pipeline run complete (ok=%s) ===", status.ok)
+    return status
 
 
 # ---------------------------------------------------------------------------
@@ -179,8 +293,8 @@ def main() -> None:
     )
 
     if args.run_now:
-        run_job(force_digest=args.digest)
-        return
+        status = run_job(force_digest=args.digest)
+        raise SystemExit(status.exit_code)
 
     scheduler = build_scheduler()
     logger.info(

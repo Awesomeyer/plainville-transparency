@@ -47,6 +47,54 @@ CREATE TABLE IF NOT EXISTS summaries (
     output_tokens  INTEGER NOT NULL DEFAULT 0,
     created_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS source_check_runs (
+    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id                  TEXT NOT NULL,
+    source_key              TEXT NOT NULL,
+    scraper_name            TEXT NOT NULL,
+    body_slug               TEXT NOT NULL,
+    check_mode              TEXT NOT NULL DEFAULT 'recent'
+                                CHECK (check_mode IN ('recent', 'full', 'dry_run')),
+    status                  TEXT NOT NULL
+                                CHECK (status IN ('success', 'partial', 'failed', 'skipped')),
+    started_at              TEXT NOT NULL DEFAULT (datetime('now')),
+    finished_at             TEXT,
+    meetings_found          INTEGER NOT NULL DEFAULT 0,
+    documents_found         INTEGER NOT NULL DEFAULT 0,
+    documents_inserted      INTEGER NOT NULL DEFAULT 0,
+    documents_skipped       INTEGER NOT NULL DEFAULT 0,
+    errors_count            INTEGER NOT NULL DEFAULT 0,
+    error_summary           TEXT,
+    latest_document_date    TEXT,
+    latest_source_url       TEXT,
+    artifact_path           TEXT,
+    created_at              TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_source_check_runs_body_time
+ON source_check_runs (body_slug, started_at);
+
+CREATE INDEX IF NOT EXISTS idx_source_check_runs_run
+ON source_check_runs (run_id);
+
+CREATE TABLE IF NOT EXISTS meeting_videos (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    body_slug       TEXT NOT NULL,
+    meeting_date    TEXT,
+    title           TEXT NOT NULL,
+    source_url      TEXT NOT NULL UNIQUE,
+    video_provider  TEXT NOT NULL,
+    provider_id     TEXT NOT NULL,
+    thumbnail_url   TEXT,
+    first_seen_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    last_seen_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    baseline_seen   INTEGER NOT NULL DEFAULT 0,
+    digest_sent_at  TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_meeting_videos_body_seen
+ON meeting_videos (body_slug, first_seen_at);
 """
 
 
@@ -149,3 +197,127 @@ def insert_document(db: DB, row: dict) -> int:
     )
     db.commit()
     return cur.lastrowid
+
+
+def insert_source_check_run(db: DB, row: dict) -> int:
+    """
+    Insert one source-check evidence row and return its id.
+
+    Required keys: run_id, source_key, scraper_name, body_slug, status
+    Optional keys: check_mode, started_at, finished_at, meetings_found,
+    documents_found, documents_inserted, documents_skipped, errors_count,
+    error_summary, latest_document_date, latest_source_url, artifact_path
+    """
+    cur = db.execute(
+        """
+        INSERT INTO source_check_runs
+            (run_id, source_key, scraper_name, body_slug, check_mode, status,
+             started_at, finished_at, meetings_found, documents_found,
+             documents_inserted, documents_skipped, errors_count, error_summary,
+             latest_document_date, latest_source_url, artifact_path)
+        VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            row["run_id"],
+            row["source_key"],
+            row["scraper_name"],
+            row["body_slug"],
+            row.get("check_mode", "recent"),
+            row["status"],
+            row.get("started_at"),
+            row.get("finished_at"),
+            row.get("meetings_found", 0),
+            row.get("documents_found", 0),
+            row.get("documents_inserted", 0),
+            row.get("documents_skipped", 0),
+            row.get("errors_count", 0),
+            row.get("error_summary"),
+            row.get("latest_document_date"),
+            row.get("latest_source_url"),
+            row.get("artifact_path"),
+        ),
+    )
+    db.commit()
+    return cur.lastrowid
+
+
+def latest_source_check_by_body(db: DB, body_slug: str) -> dict | None:
+    """Return the newest source-check row for a body, if one exists."""
+    return db.fetchone(
+        """
+        SELECT *
+        FROM source_check_runs
+        WHERE body_slug = ?
+        ORDER BY datetime(started_at) DESC, id DESC
+        LIMIT 1
+        """,
+        (body_slug,),
+    )
+
+
+def insert_or_update_meeting_video(db: DB, row: dict, *, baseline_seen: bool = False) -> int:
+    """
+    Insert or refresh one discovered meeting video and return its id.
+
+    Required keys: body_slug, title, source_url, video_provider, provider_id
+    Optional keys: meeting_date, thumbnail_url
+    """
+    existing = db.fetchone(
+        "SELECT id FROM meeting_videos WHERE source_url = ?",
+        (row["source_url"],),
+    )
+    if existing:
+        db.execute(
+            """
+            UPDATE meeting_videos
+            SET title = ?,
+                meeting_date = ?,
+                video_provider = ?,
+                provider_id = ?,
+                thumbnail_url = ?,
+                last_seen_at = datetime('now')
+            WHERE id = ?
+            """,
+            (
+                row["title"],
+                row.get("meeting_date"),
+                row["video_provider"],
+                row["provider_id"],
+                row.get("thumbnail_url"),
+                existing["id"],
+            ),
+        )
+        db.commit()
+        return int(existing["id"])
+
+    cur = db.execute(
+        """
+        INSERT INTO meeting_videos
+            (body_slug, meeting_date, title, source_url, video_provider,
+             provider_id, thumbnail_url, baseline_seen)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            row["body_slug"],
+            row.get("meeting_date"),
+            row["title"],
+            row["source_url"],
+            row["video_provider"],
+            row["provider_id"],
+            row.get("thumbnail_url"),
+            1 if baseline_seen else 0,
+        ),
+    )
+    db.commit()
+    return cur.lastrowid
+
+
+def count_meeting_videos(db: DB, *, body_slug: str | None = None) -> int:
+    if body_slug:
+        row = db.fetchone(
+            "SELECT COUNT(*) AS count FROM meeting_videos WHERE body_slug = ?",
+            (body_slug,),
+        )
+    else:
+        row = db.fetchone("SELECT COUNT(*) AS count FROM meeting_videos")
+    return int(row["count"] if row else 0)

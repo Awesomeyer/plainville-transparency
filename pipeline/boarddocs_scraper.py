@@ -31,22 +31,28 @@ import requests
 from bs4 import BeautifulSoup
 
 from pipeline.db import ensure_body, get_db, insert_document, url_already_fetched
+from pipeline.source_checks import (
+    SourceCheckResult,
+    check_mode,
+    make_run_id,
+    record_source_check_result,
+    source_key,
+)
 
 logger = logging.getLogger(__name__)
 
-BASE_URL = "https://go.boarddocs.com/ma/plainville/Board.nsf"
+API_BASE_URL = "https://www.boarddocs.com/ma/plainville/Board.nsf"
+PUBLIC_BASE_URL = "https://go.boarddocs.com/ma/plainville/Board.nsf"
 COMMITTEE_ID = "A4EP6J588C05"
 BODY_SLUG = "Plainville School Committee"
 SCRAPER_NAME = "boarddocs_plainville"
 CRAWL_DELAY = 10  # seconds — per robots.txt
 
 _HEADERS = {
-    "Accept": "application/json, text/javascript, */*; q=0.01",
-    "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-    "X-Requested-With": "XMLHttpRequest",
     "User-Agent": (
-        "PlainvilleTransparencyBot/1.0 "
-        "(civic transparency project; contact: see site)"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0 Safari/537.36"
     ),
 }
 
@@ -57,7 +63,7 @@ _HEADERS = {
 
 
 def _post(session: requests.Session, endpoint: str, data: dict) -> requests.Response:
-    url = f"{BASE_URL}/{endpoint}"
+    url = f"{API_BASE_URL}/{endpoint}"
     resp = session.post(url, data=data, headers=_HEADERS, timeout=30)
     resp.raise_for_status()
     return resp
@@ -103,8 +109,18 @@ def _agenda_text(html: str) -> str:
 
 
 _MONTH_ABBR = {
-    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
-    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
 }
 
 _LONG_DATE_RE = re.compile(
@@ -162,7 +178,15 @@ def run(
     dry_run: bool = False,
     year_filter: int | None = None,
     recent_only: bool = False,
-) -> None:
+    run_id: str | None = None,
+) -> SourceCheckResult:
+    result = SourceCheckResult(
+        run_id=run_id or make_run_id(),
+        source_key=source_key(SCRAPER_NAME, BODY_SLUG),
+        scraper_name=SCRAPER_NAME,
+        body_slug=BODY_SLUG,
+        check_mode=check_mode(dry_run=dry_run, recent_only=recent_only),
+    )
     session = requests.Session()
 
     logger.info("Fetching meeting list for committee %s", COMMITTEE_ID)
@@ -171,7 +195,8 @@ def run(
 
     if year_filter:
         meetings = [
-            m for m in meetings
+            m
+            for m in meetings
             if _parse_numberdate(m.get("numberdate", "")) is not None
             and _parse_numberdate(m["numberdate"]).year == year_filter  # type: ignore[union-attr]
         ]
@@ -193,12 +218,21 @@ def run(
         selected = selected[-1:]
         logger.info("recent_only=True — limiting to 1 most recent meeting")
 
+    result.meetings_found = len(selected)
+    for m in selected:
+        meeting_date = _parse_numberdate(m.get("numberdate", ""))
+        if meeting_date:
+            result.note_document(
+                meeting_date=meeting_date.isoformat(),
+                source_url=f"{PUBLIC_BASE_URL}/PRINT-AgendaDetailed?id={m['unique']}",
+            )
+
     if dry_run:
         for m in selected:
             d = _parse_numberdate(m.get("numberdate", ""))
             print(f"  {d}  {m['_doc_type']:<8}  {m.get('name', '')[:60]}")
         print(f"\n[dry-run] {len(selected)} meetings selected — nothing written.")
-        return
+        return result.finish()
 
     db = get_db(db_path)
     ensure_body(db, BODY_SLUG)
@@ -215,9 +249,11 @@ def run(
         meeting_name = m.get("name", "Untitled")
         meeting_unique = m["unique"]
         doc_type = m["_doc_type"]
-        agenda_url = f"{BASE_URL}/PRINT-AgendaDetailed?id={meeting_unique}"
+        agenda_url = f"{PUBLIC_BASE_URL}/PRINT-AgendaDetailed?id={meeting_unique}"
 
         agenda_already_fetched = url_already_fetched(db, agenda_url)
+        if agenda_already_fetched:
+            result.documents_skipped += 1
 
         logger.info("  Fetching %s  %s", meeting_date, meeting_name[:60])
         try:
@@ -225,6 +261,7 @@ def run(
             time.sleep(CRAWL_DELAY)
         except Exception as exc:
             errors += 1
+            result.errors.append(f"agenda fetch error {meeting_unique}: {exc}")
             logger.error("  ! Failed to fetch agenda for %s: %s", meeting_unique, exc)
             continue
 
@@ -242,9 +279,11 @@ def run(
 
             att_url = urljoin("https://go.boarddocs.com", a["href"].strip())
             if url_already_fetched(db, att_url):
+                result.documents_skipped += 1
                 continue
 
             minutes_date = _parse_minutes_date(title) or meeting_date
+            result.note_document(meeting_date=minutes_date.isoformat(), source_url=att_url)
             try:
                 doc_id = insert_document(
                     db,
@@ -258,11 +297,13 @@ def run(
                     },
                 )
                 new_docs += 1
+                result.documents_inserted += 1
                 logger.info(
                     "    + Minutes doc_id=%d  %s (for %s)", doc_id, title[:50], minutes_date
                 )
             except Exception as exc:
                 errors += 1
+                result.errors.append(f"minutes insert error {att_url}: {exc}")
                 logger.error("    ! Error inserting minutes exhibit %s: %s", att_url, exc)
 
         # Insert the agenda/minutes entry itself
@@ -284,13 +325,18 @@ def run(
                     },
                 )
                 new_docs += 1
+                result.documents_inserted += 1
                 logger.info("    + %-7s doc_id=%d  %s", doc_type, doc_id, meeting_name[:50])
             except Exception as exc:
                 errors += 1
+                result.errors.append(f"agenda insert error {meeting_unique}: {exc}")
                 logger.error("    ! Error inserting agenda %s: %s", meeting_unique, exc)
 
+    result.finish()
+    record_source_check_result(db, result)
     db.close()
     print(f"\nDone.  {new_docs} new documents, {skipped} already present, {errors} errors.")
+    return result
 
 
 # ---------------------------------------------------------------------------

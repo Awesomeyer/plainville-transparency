@@ -33,7 +33,11 @@ logger = logging.getLogger(__name__)
 
 _GEMINI_MODEL = "gemini-2.5-flash"
 _MAX_CONTENT_CHARS = 40_000  # ~10K tokens of document text
-_USER_AGENT = "PlainvilleTransparencyBot/1.0 (public-interest civic data project)"
+_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/124.0 Safari/537.36"
+)
 
 # ---------------------------------------------------------------------------
 # System prompt
@@ -86,9 +90,21 @@ def _extract_html_bytes(data: bytes) -> str | None:
         return None
 
 
-def get_document_content(
-    doc: dict, session: requests.Session
-) -> tuple[str | bytes | None, str]:
+def _download_document(url: str, session: requests.Session) -> requests.Response:
+    try:
+        resp = session.get(url, timeout=60)
+        resp.raise_for_status()
+        return resp
+    except Exception:
+        if "go.boarddocs.com/" not in url:
+            raise
+        fallback_url = url.replace("https://go.boarddocs.com/", "https://www.boarddocs.com/", 1)
+        resp = session.get(fallback_url, timeout=60)
+        resp.raise_for_status()
+        return resp
+
+
+def get_document_content(doc: dict, session: requests.Session) -> tuple[str | bytes | None, str]:
     """
     Return (content, media_type) where media_type is one of:
         "text"            — plain text (pre-scraped or extracted from HTML/DOCX)
@@ -110,8 +126,7 @@ def get_document_content(
     fmt = doc.get("document_format", "unknown")
 
     try:
-        resp = session.get(url, timeout=60)
-        resp.raise_for_status()
+        resp = _download_document(url, session)
         ct = resp.headers.get("content-type", "").lower()
 
         if fmt == "html" or "html" in ct or "text/plain" in ct:
@@ -256,6 +271,33 @@ def _insert_summary(db: DB, doc_id: int, doc: dict, result: dict) -> int:
 # ---------------------------------------------------------------------------
 
 
+def _load_candidate_documents(
+    db: DB,
+    *,
+    body_slug: str | None = None,
+    limit: int = 10,
+    fetched_within_days: int | None = 2,
+) -> list[dict]:
+    filters = [
+        "d.summarized = 0",
+        "d.doc_type IN ('Agenda', 'Minutes', 'Meeting Packet')",
+    ]
+    params: list = []
+
+    if fetched_within_days is not None:
+        filters.append("d.fetched_at >= datetime('now', ?)")
+        params.append(f"-{fetched_within_days} days")
+
+    if body_slug:
+        filters.append("d.body_slug = ?")
+        params.append(body_slug)
+
+    where_clause = " AND ".join(filters)
+    sql = f"SELECT d.* FROM documents d WHERE {where_clause} ORDER BY d.meeting_date DESC LIMIT ?"
+    params.append(limit)
+    return db.fetchall(sql, tuple(params))
+
+
 def run_summarizer(
     db: DB,
     *,
@@ -264,12 +306,33 @@ def run_summarizer(
     dry_run: bool = False,
     fetched_within_days: int | None = 2,
 ) -> None:
+    if dry_run:
+        docs = _load_candidate_documents(
+            db,
+            body_slug=body_slug,
+            limit=limit,
+            fetched_within_days=fetched_within_days,
+        )
+        logger.info("Found %d unsummarized document(s)", len(docs))
+        for doc in docs:
+            label = (
+                f"[{doc.get('body_slug')} | {doc.get('meeting_date')} | "
+                f"{doc.get('doc_type')}] {doc.get('title') or ''}"
+            )
+            logger.info("Processing doc %d: %s", doc["id"], label)
+            logger.info("  [dry-run] would summarize")
+        print(f"Summarization complete - {len(docs)} would summarize, 0 skipped, 0 error(s)")
+        return
+
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         logger.error("GEMINI_API_KEY not set — cannot summarize")
         sys.exit(1)
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(
+        api_key=api_key,
+        http_options=genai_types.HttpOptions(timeout=120_000),
+    )
     http = requests.Session()
     http.headers["User-Agent"] = _USER_AGENT
 
@@ -288,12 +351,7 @@ def run_summarizer(
         params.append(body_slug)
 
     where_clause = " AND ".join(filters)
-    sql = (
-        "SELECT d.* FROM documents d "
-        f"WHERE {where_clause} "
-        "ORDER BY d.meeting_date DESC "
-        "LIMIT ?"
-    )
+    sql = f"SELECT d.* FROM documents d WHERE {where_clause} ORDER BY d.meeting_date DESC LIMIT ?"
     params.append(limit)
 
     docs = db.fetchall(sql, tuple(params))
@@ -337,10 +395,7 @@ def run_summarizer(
             logger.error("  Error for doc %d: %s", doc_id, exc)
             errors += 1
 
-    print(
-        f"Summarization complete — "
-        f"{success} summarized, {skipped} skipped, {errors} error(s)"
-    )
+    print(f"Summarization complete — {success} summarized, {skipped} skipped, {errors} error(s)")
 
 
 # ---------------------------------------------------------------------------
@@ -373,9 +428,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Only summarize documents fetched within the last N days (ignored with --all)",
     )
     p.add_argument("--db-path", default="plainville.db", help="SQLite DB file path")
-    p.add_argument(
-        "--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"]
-    )
+    p.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
     return p
 
 
