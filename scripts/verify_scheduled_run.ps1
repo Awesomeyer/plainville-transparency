@@ -142,6 +142,57 @@ $LogHasFinalMarkers = [bool](
     $LogSnapshot.has_runner_exit_code
 )
 
+# Signal B (application-level evidence) requires:
+#   - source_check_runs has a current-date run id (HasCurrentDateRunId)
+#   - all priority bodies recorded source_check.status == "success" for that run id
+#   - pipeline.status --json returned ok=true
+# See plainville-transparency-v3/docs/automation-architecture-rethink-2026-05-31.md.
+$PriorityBodiesCount = @($PriorityBodies).Count
+$PriorityBodiesSuccessForDate = 0
+$PriorityBodiesFailedOrMissingForDate = @()
+foreach ($body in $PriorityBodies) {
+    $sc = $body.source_check
+    $isSuccessForDate = [bool](
+        $sc -and
+        $sc.run_id -and
+        $sc.run_id -like "$ExpectedRunIdPrefix*" -and
+        $sc.status -eq "success"
+    )
+    if ($isSuccessForDate) {
+        $PriorityBodiesSuccessForDate++
+    }
+    else {
+        $PriorityBodiesFailedOrMissingForDate += [ordered]@{
+            name = $body.name
+            slug = $body.slug
+            source_check_run_id = if ($sc) { $sc.run_id } else { $null }
+            source_check_status = if ($sc) { $sc.status } else { $null }
+        }
+    }
+}
+$AllPriorityBodiesSuccessForDate = [bool](
+    $PriorityBodiesCount -gt 0 -and
+    $PriorityBodiesSuccessForDate -eq $PriorityBodiesCount
+)
+$PipelineStatusOk = [bool]($Status -and $Status.ok)
+
+# Signal A (Task Scheduler wrapper exit) requires:
+#   - task found, LastTaskResult == 0, scheduled-run log for the expected date,
+#     and the log contains both Python and Runner exit code markers.
+# Signal A is recorded but not gating per the 2026-05-31 trust standard.
+$SignalAPass = [bool](
+    $TaskSnapshot.found -and
+    $TaskSnapshot.last_task_result -eq 0 -and
+    $LogSnapshot.found -and
+    $LogHasFinalMarkers
+)
+$SignalBPass = [bool](
+    $HasCurrentDateRunId -and
+    $AllPriorityBodiesSuccessForDate -and
+    $PipelineStatusOk
+)
+$CanonicalVerdict = if ($SignalBPass) { "pass" } else { "fail" }
+
 $Report = [ordered]@{
     generated_at = (Get-Date).ToString("s")
     expected_date = $ExpectedDate
@@ -152,18 +203,32 @@ $Report = [ordered]@{
     source_check_runs = $SourceCheckRuns
     latest_source_check_run_ids = $LatestSourceCheckRunIds
     has_current_date_source_check_run = $HasCurrentDateRunId
+    priority_bodies_count = $PriorityBodiesCount
+    priority_bodies_success_for_date_count = $PriorityBodiesSuccessForDate
+    priority_bodies_failed_or_missing_for_date = $PriorityBodiesFailedOrMissingForDate
+    pipeline_status_ok = $PipelineStatusOk
+    signal_a_pass = $SignalAPass
+    signal_b_pass = $SignalBPass
+    canonical_verdict = $CanonicalVerdict
     verification = [ordered]@{
+        # Signal A (wrapper / Task Scheduler) - logged but not gating.
         task_found = [bool]$TaskSnapshot.found
         task_last_result_zero = [bool]($TaskSnapshot.found -and $TaskSnapshot.last_task_result -eq 0)
         log_found_for_expected_date = [bool]$LogSnapshot.found
         log_has_final_markers = $LogHasFinalMarkers
+        signal_a_pass = $SignalAPass
+        # Signal B (application-level evidence) - canonical trust signal.
         source_check_runs_has_expected_date = $HasCurrentDateRunId
+        all_priority_bodies_success_for_date = $AllPriorityBodiesSuccessForDate
+        pipeline_status_ok = $PipelineStatusOk
+        signal_b_pass = $SignalBPass
+        canonical_verdict = $CanonicalVerdict
     }
 }
 
 if ($Json) {
     $Report | ConvertTo-Json -Depth 8
-    exit 0
+    if ($SignalBPass) { exit 0 } else { exit 1 }
 }
 
 Write-Host "Plainville Scheduled Run Verification"
@@ -213,16 +278,58 @@ if ($StatusError) {
     Write-Host "pipeline.status error: $StatusError"
 }
 else {
+    Write-Host "pipeline.status ok:             $PipelineStatusOk"
     Write-Host "source_check_runs:              $SourceCheckRuns"
     Write-Host "latest source_check run ids:    $($LatestSourceCheckRunIds -join ', ')"
     Write-Host "has expected-date run id:       $HasCurrentDateRunId"
+    Write-Host "priority bodies (total):        $PriorityBodiesCount"
+    Write-Host "priority bodies success today:  $PriorityBodiesSuccessForDate"
+    if (-not $AllPriorityBodiesSuccessForDate -and $PriorityBodiesFailedOrMissingForDate.Count -gt 0) {
+        Write-Host "priority bodies not success-for-date:"
+        foreach ($missing in $PriorityBodiesFailedOrMissingForDate) {
+            $missingRun = if ($missing.source_check_run_id) { $missing.source_check_run_id } else { "<none>" }
+            $missingStatus = if ($missing.source_check_status) { $missing.source_check_status } else { "<none>" }
+            Write-Host "  $($missing.name): run_id=$missingRun status=$missingStatus"
+        }
+    }
 }
 
 Write-Host ""
-Write-Host "Verification Summary"
-Write-Host "--------------------"
+Write-Host "Signal A (wrapper / Task Scheduler) - logged, not gating"
+Write-Host "--------------------------------------------------------"
 Write-Host "task found:                      $($Report.verification.task_found)"
 Write-Host "task last result zero:           $($Report.verification.task_last_result_zero)"
 Write-Host "log found for expected date:     $($Report.verification.log_found_for_expected_date)"
 Write-Host "log has final markers:           $($Report.verification.log_has_final_markers)"
+$SignalALabel = if ($SignalAPass) { "PASS" } else { "FAIL" }
+Write-Host "Signal A:                        $SignalALabel"
+
+Write-Host ""
+Write-Host "Signal B (application evidence) - canonical trust signal"
+Write-Host "--------------------------------------------------------"
 Write-Host "source_check run for date:       $($Report.verification.source_check_runs_has_expected_date)"
+Write-Host "all priority bodies success:     $($Report.verification.all_priority_bodies_success_for_date)"
+Write-Host "pipeline.status ok:              $($Report.verification.pipeline_status_ok)"
+$SignalBLabel = if ($SignalBPass) { "PASS" } else { "FAIL" }
+Write-Host "Signal B:                        $SignalBLabel"
+
+Write-Host ""
+Write-Host "Canonical Verdict"
+Write-Host "-----------------"
+$VerdictLabel = if ($SignalBPass) { "PASS" } else { "FAIL" }
+Write-Host "Daily automation trustworthy:    $VerdictLabel"
+if ($SignalBPass -and -not $SignalAPass) {
+    Write-Host ""
+    Write-Host "Note: Signal A failed but Signal B passed. Per the 2026-05-31 trust standard,"
+    Write-Host "Signal B is canonical and Signal A is no longer gating. The wrapper failure"
+    Write-Host "is a separate robustness item, not a Signal B blocker."
+    Write-Host "Reference: docs/automation-architecture-rethink-2026-05-31.md"
+}
+elseif (-not $SignalBPass) {
+    Write-Host ""
+    Write-Host "Note: Signal B failed. The pipeline does not have a complete current-date"
+    Write-Host "run with all priority bodies success and pipeline.status ok=true. Diagnose"
+    Write-Host "before treating today's automation as trustworthy."
+}
+
+if ($SignalBPass) { exit 0 } else { exit 1 }

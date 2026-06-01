@@ -39,7 +39,10 @@ $Action = New-ScheduledTaskAction `
 
 $Trigger = New-ScheduledTaskTrigger -Daily -At $At
 $Settings = New-ScheduledTaskSettingsSet `
+    -AllowStartIfOnBatteries `
     -StartWhenAvailable `
+    -DontStopIfGoingOnBatteries `
+    -WakeToRun `
     -MultipleInstances IgnoreNew `
     -ExecutionTimeLimit (New-TimeSpan -Hours 2)
 
@@ -54,3 +57,4 @@ Register-ScheduledTask `
 Write-Host "Registered scheduled task: $TaskName"
 Write-Host "Daily run time: $At"
 Write-Host "Runner: $Runner"
+Write-Host "Reliability policy: allow start on battery, do not stop on battery change, wake to run"
