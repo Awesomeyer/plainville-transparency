@@ -5,15 +5,15 @@ Scraper for the Plainville School Committee meeting documents via BoardDocs.
 Source: https://go.boarddocs.com/ma/plainville/Board.nsf/vpublic?open
 
 BoardDocs exposes two POST endpoints:
-  BD-GetMeetingsList   — returns a JSON array of all meetings
-  PRINT-AgendaDetailed — returns HTML with agenda items and file attachments
+  BD-GetMeetingsList - returns a JSON array of all meetings
+  PRINT-AgendaDetailed - returns HTML with agenda items and file attachments
 
 Each meeting date is stored as exactly one document:
   - Minutes, if available for that date
   - Agenda, if no minutes exist yet
 
-BoardDocs minutes for date X are posted as attachments on the *next* meeting's
-agenda entry.  _parse_minutes_date() extracts the actual meeting date from the
+BoardDocs minutes for date X are posted as attachments on the next meeting's
+agenda entry. _parse_minutes_date() extracts the actual meeting date from the
 attachment filename using four known date-format patterns.
 """
 
@@ -30,7 +30,8 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 
-from pipeline.db import ensure_body, get_db, insert_document, url_already_fetched
+from pipeline.config import BoardDocsSourceConfig, register_platform
+from pipeline.db import DB, ensure_body, get_db, insert_document, url_already_fetched
 from pipeline.source_checks import (
     SourceCheckResult,
     check_mode,
@@ -46,7 +47,7 @@ PUBLIC_BASE_URL = "https://go.boarddocs.com/ma/plainville/Board.nsf"
 COMMITTEE_ID = "A4EP6J588C05"
 BODY_SLUG = "Plainville School Committee"
 SCRAPER_NAME = "boarddocs_plainville"
-CRAWL_DELAY = 10  # seconds — per robots.txt
+CRAWL_DELAY = 10  # seconds, per robots.txt
 
 _HEADERS = {
     "User-Agent": (
@@ -168,6 +169,214 @@ def _infer_format(title: str) -> str:
     return "unknown"
 
 
+class BoardDocsScraper:
+    def __init__(self, config: BoardDocsSourceConfig) -> None:
+        self.config = config
+        for field_name in ("state", "org", "committee_id", "body_slug"):
+            if not getattr(config, field_name):
+                raise ValueError(f"BoardDocs config requires nonempty {field_name}")
+
+        self._api_base = f"https://www.boarddocs.com/{config.state}/{config.org}/Board.nsf"
+        self._public_base = f"https://go.boarddocs.com/{config.state}/{config.org}/Board.nsf"
+        self._session = requests.Session()
+        self._session.headers.update({"User-Agent": config.user_agent or _HEADERS["User-Agent"]})
+        self._headers = {"User-Agent": self._session.headers["User-Agent"]}
+
+    def _post(self, endpoint: str, data: dict) -> requests.Response:
+        url = f"{self._api_base}/{endpoint}"
+        resp = self._session.post(url, data=data, headers=self._headers, timeout=30)
+        resp.raise_for_status()
+        return resp
+
+    def _get_meeting_list(self) -> list[dict]:
+        resp = self._post(
+            "BD-GetMeetingsList?open",
+            {"current_committee_id": self.config.committee_id},
+        )
+        return resp.json()
+
+    def _get_agenda_html(self, meeting_unique: str) -> str:
+        resp = self._post(
+            "PRINT-AgendaDetailed",
+            {"id": meeting_unique, "current_committee_id": self.config.committee_id},
+        )
+        return resp.text
+
+    def scrape(
+        self,
+        *,
+        db: DB,
+        run_id: str,
+        recent_only: bool = False,
+        dry_run: bool = False,
+        year_filter: int | None = None,
+    ) -> list[SourceCheckResult]:
+        result = SourceCheckResult(
+            run_id=run_id,
+            source_key=source_key(self.config.name, self.config.body_slug),
+            scraper_name=self.config.name,
+            body_slug=self.config.body_slug,
+            check_mode=check_mode(dry_run=dry_run, recent_only=recent_only),
+        )
+
+        logger.info("Fetching meeting list for committee %s", self.config.committee_id)
+        meetings = self._get_meeting_list()
+        logger.info("Found %d total meetings", len(meetings))
+
+        if year_filter:
+            meetings = [
+                m
+                for m in meetings
+                if _parse_numberdate(m.get("numberdate", "")) is not None
+                and _parse_numberdate(m["numberdate"]).year == year_filter  # type: ignore[union-attr]
+            ]
+            logger.info("After year=%d filter: %d meetings", year_filter, len(meetings))
+
+        # Group by date; prefer minutes over agenda for each date.
+        by_date: dict[date, dict] = defaultdict(dict)
+        for m in meetings:
+            meeting_date = _parse_numberdate(m.get("numberdate", ""))
+            if not meeting_date:
+                continue
+            doc_type = _classify_meeting_type(m.get("name", ""))
+            existing = by_date[meeting_date]
+            if not existing or (doc_type == "Minutes" and existing.get("_doc_type") != "Minutes"):
+                by_date[meeting_date] = {**m, "_doc_type": doc_type}
+
+        selected = sorted(by_date.values(), key=lambda x: x.get("numberdate", ""))
+        if recent_only:
+            selected = selected[-1:]
+            logger.info("recent_only=True - limiting to 1 most recent meeting")
+
+        result.meetings_found = len(selected)
+        for m in selected:
+            meeting_date = _parse_numberdate(m.get("numberdate", ""))
+            if meeting_date:
+                result.note_document(
+                    meeting_date=meeting_date.isoformat(),
+                    source_url=f"{self._public_base}/PRINT-AgendaDetailed?id={m['unique']}",
+                )
+
+        if dry_run:
+            for m in selected:
+                d = _parse_numberdate(m.get("numberdate", ""))
+                print(f"  {d}  {m['_doc_type']:<8}  {m.get('name', '')[:60]}")
+            print(f"\n[dry-run] {len(selected)} meetings selected - nothing written.")
+            return [result.finish()]
+
+        ensure_body(db, self.config.body_slug)
+
+        new_docs = 0
+        skipped = 0
+        errors = 0
+
+        for m in selected:
+            meeting_date = _parse_numberdate(m.get("numberdate", ""))
+            if not meeting_date:
+                continue
+
+            meeting_name = m.get("name", "Untitled")
+            meeting_unique = m["unique"]
+            doc_type = m["_doc_type"]
+            agenda_url = f"{self._public_base}/PRINT-AgendaDetailed?id={meeting_unique}"
+
+            agenda_already_fetched = url_already_fetched(db, agenda_url)
+            if agenda_already_fetched:
+                result.documents_skipped += 1
+
+            logger.info("  Fetching %s  %s", meeting_date, meeting_name[:60])
+            try:
+                html = self._get_agenda_html(meeting_unique)
+                time.sleep(self.config.crawl_delay_seconds)
+            except Exception as exc:
+                errors += 1
+                result.errors.append(f"agenda fetch error {meeting_unique}: {exc}")
+                logger.error("  ! Failed to fetch agenda for %s: %s", meeting_unique, exc)
+                continue
+
+            soup = BeautifulSoup(html, "html.parser")
+            for div in soup.find_all("div", class_="print-file"):
+                a = div.find("a", href=True)
+                if not a:
+                    continue
+                title = a.get_text(" ", strip=True)
+                if " (" in title:
+                    title = title[: title.rfind(" (")].strip()
+                if not _is_minutes_exhibit(title):
+                    continue
+
+                att_url = urljoin("https://go.boarddocs.com", a["href"].strip())
+                if url_already_fetched(db, att_url):
+                    result.documents_skipped += 1
+                    continue
+
+                minutes_date = _parse_minutes_date(title) or meeting_date
+                result.note_document(meeting_date=minutes_date.isoformat(), source_url=att_url)
+                try:
+                    doc_id = insert_document(
+                        db,
+                        {
+                            "body_slug": self.config.body_slug,
+                            "doc_type": "Minutes",
+                            "meeting_date": minutes_date.isoformat(),
+                            "title": title,
+                            "source_url": att_url,
+                            "document_format": _infer_format(title),
+                        },
+                    )
+                    new_docs += 1
+                    result.documents_inserted += 1
+                    logger.info(
+                        "    + Minutes doc_id=%d  %s (for %s)", doc_id, title[:50], minutes_date
+                    )
+                except Exception as exc:
+                    errors += 1
+                    result.errors.append(f"minutes insert error {att_url}: {exc}")
+                    logger.error("    ! Error inserting minutes exhibit %s: %s", att_url, exc)
+
+            if agenda_already_fetched:
+                skipped += 1
+                logger.debug("  Already fetched: %s", meeting_date)
+            else:
+                try:
+                    doc_id = insert_document(
+                        db,
+                        {
+                            "body_slug": self.config.body_slug,
+                            "doc_type": doc_type,
+                            "meeting_date": meeting_date.isoformat(),
+                            "title": meeting_name,
+                            "source_url": agenda_url,
+                            "document_format": "html",
+                            "content_text": _agenda_text(html),
+                        },
+                    )
+                    new_docs += 1
+                    result.documents_inserted += 1
+                    logger.info("    + %-7s doc_id=%d  %s", doc_type, doc_id, meeting_name[:50])
+                except Exception as exc:
+                    errors += 1
+                    result.errors.append(f"agenda insert error {meeting_unique}: {exc}")
+                    logger.error("    ! Error inserting agenda %s: %s", meeting_unique, exc)
+
+        result.finish()
+        record_source_check_result(db, result)
+        print(f"\nDone.  {new_docs} new documents, {skipped} already present, {errors} errors.")
+        return [result]
+
+
+def _default_config() -> BoardDocsSourceConfig:
+    return BoardDocsSourceConfig(
+        name=SCRAPER_NAME,
+        state="ma",
+        org="plainville",
+        committee_id=COMMITTEE_ID,
+        body_slug=BODY_SLUG,
+        crawl_delay_seconds=CRAWL_DELAY,
+        user_agent=_HEADERS["User-Agent"],
+    )
+
+
 # ---------------------------------------------------------------------------
 # Main run
 # ---------------------------------------------------------------------------
@@ -180,163 +389,23 @@ def run(
     recent_only: bool = False,
     run_id: str | None = None,
 ) -> SourceCheckResult:
-    result = SourceCheckResult(
-        run_id=run_id or make_run_id(),
-        source_key=source_key(SCRAPER_NAME, BODY_SLUG),
-        scraper_name=SCRAPER_NAME,
-        body_slug=BODY_SLUG,
-        check_mode=check_mode(dry_run=dry_run, recent_only=recent_only),
-    )
-    session = requests.Session()
-
-    logger.info("Fetching meeting list for committee %s", COMMITTEE_ID)
-    meetings = get_meeting_list(session)
-    logger.info("Found %d total meetings", len(meetings))
-
-    if year_filter:
-        meetings = [
-            m
-            for m in meetings
-            if _parse_numberdate(m.get("numberdate", "")) is not None
-            and _parse_numberdate(m["numberdate"]).year == year_filter  # type: ignore[union-attr]
-        ]
-        logger.info("After year=%d filter: %d meetings", year_filter, len(meetings))
-
-    # Group by date; prefer minutes over agenda for each date
-    by_date: dict[date, dict] = defaultdict(dict)
-    for m in meetings:
-        meeting_date = _parse_numberdate(m.get("numberdate", ""))
-        if not meeting_date:
-            continue
-        doc_type = _classify_meeting_type(m.get("name", ""))
-        existing = by_date[meeting_date]
-        if not existing or (doc_type == "Minutes" and existing.get("_doc_type") != "Minutes"):
-            by_date[meeting_date] = {**m, "_doc_type": doc_type}
-
-    selected = sorted(by_date.values(), key=lambda x: x.get("numberdate", ""))
-    if recent_only:
-        selected = selected[-1:]
-        logger.info("recent_only=True — limiting to 1 most recent meeting")
-
-    result.meetings_found = len(selected)
-    for m in selected:
-        meeting_date = _parse_numberdate(m.get("numberdate", ""))
-        if meeting_date:
-            result.note_document(
-                meeting_date=meeting_date.isoformat(),
-                source_url=f"{PUBLIC_BASE_URL}/PRINT-AgendaDetailed?id={m['unique']}",
-            )
-
-    if dry_run:
-        for m in selected:
-            d = _parse_numberdate(m.get("numberdate", ""))
-            print(f"  {d}  {m['_doc_type']:<8}  {m.get('name', '')[:60]}")
-        print(f"\n[dry-run] {len(selected)} meetings selected — nothing written.")
-        return result.finish()
-
+    config = _default_config()
+    scraper = BoardDocsScraper(config)
     db = get_db(db_path)
-    ensure_body(db, BODY_SLUG)
+    try:
+        results = scraper.scrape(
+            db=db,
+            run_id=run_id or make_run_id(),
+            recent_only=recent_only,
+            dry_run=dry_run,
+            year_filter=year_filter,
+        )
+        return results[0]
+    finally:
+        db.close()
 
-    new_docs = 0
-    skipped = 0
-    errors = 0
 
-    for m in selected:
-        meeting_date = _parse_numberdate(m.get("numberdate", ""))
-        if not meeting_date:
-            continue
-
-        meeting_name = m.get("name", "Untitled")
-        meeting_unique = m["unique"]
-        doc_type = m["_doc_type"]
-        agenda_url = f"{PUBLIC_BASE_URL}/PRINT-AgendaDetailed?id={meeting_unique}"
-
-        agenda_already_fetched = url_already_fetched(db, agenda_url)
-        if agenda_already_fetched:
-            result.documents_skipped += 1
-
-        logger.info("  Fetching %s  %s", meeting_date, meeting_name[:60])
-        try:
-            html = get_agenda_html(session, meeting_unique)
-            time.sleep(CRAWL_DELAY)
-        except Exception as exc:
-            errors += 1
-            result.errors.append(f"agenda fetch error {meeting_unique}: {exc}")
-            logger.error("  ! Failed to fetch agenda for %s: %s", meeting_unique, exc)
-            continue
-
-        # Stage minutes exhibits (posted as attachments on the following meeting)
-        soup = BeautifulSoup(html, "html.parser")
-        for div in soup.find_all("div", class_="print-file"):
-            a = div.find("a", href=True)
-            if not a:
-                continue
-            title = a.get_text(" ", strip=True)
-            if " (" in title:
-                title = title[: title.rfind(" (")].strip()
-            if not _is_minutes_exhibit(title):
-                continue
-
-            att_url = urljoin("https://go.boarddocs.com", a["href"].strip())
-            if url_already_fetched(db, att_url):
-                result.documents_skipped += 1
-                continue
-
-            minutes_date = _parse_minutes_date(title) or meeting_date
-            result.note_document(meeting_date=minutes_date.isoformat(), source_url=att_url)
-            try:
-                doc_id = insert_document(
-                    db,
-                    {
-                        "body_slug": BODY_SLUG,
-                        "doc_type": "Minutes",
-                        "meeting_date": minutes_date.isoformat(),
-                        "title": title,
-                        "source_url": att_url,
-                        "document_format": _infer_format(title),
-                    },
-                )
-                new_docs += 1
-                result.documents_inserted += 1
-                logger.info(
-                    "    + Minutes doc_id=%d  %s (for %s)", doc_id, title[:50], minutes_date
-                )
-            except Exception as exc:
-                errors += 1
-                result.errors.append(f"minutes insert error {att_url}: {exc}")
-                logger.error("    ! Error inserting minutes exhibit %s: %s", att_url, exc)
-
-        # Insert the agenda/minutes entry itself
-        if agenda_already_fetched:
-            skipped += 1
-            logger.debug("  Already fetched: %s", meeting_date)
-        else:
-            try:
-                doc_id = insert_document(
-                    db,
-                    {
-                        "body_slug": BODY_SLUG,
-                        "doc_type": doc_type,
-                        "meeting_date": meeting_date.isoformat(),
-                        "title": meeting_name,
-                        "source_url": agenda_url,
-                        "document_format": "html",
-                        "content_text": _agenda_text(html),
-                    },
-                )
-                new_docs += 1
-                result.documents_inserted += 1
-                logger.info("    + %-7s doc_id=%d  %s", doc_type, doc_id, meeting_name[:50])
-            except Exception as exc:
-                errors += 1
-                result.errors.append(f"agenda insert error {meeting_unique}: {exc}")
-                logger.error("    ! Error inserting agenda %s: %s", meeting_unique, exc)
-
-    result.finish()
-    record_source_check_result(db, result)
-    db.close()
-    print(f"\nDone.  {new_docs} new documents, {skipped} already present, {errors} errors.")
-    return result
+register_platform("boarddocs", BoardDocsScraper)
 
 
 # ---------------------------------------------------------------------------

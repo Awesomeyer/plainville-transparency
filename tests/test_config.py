@@ -8,9 +8,8 @@ Behavior-neutral type-level tests:
           recovers an equal config.
   Test 3: ``PlatformScraper`` runtime-checkable Protocol conformance —
           positive stub passes, missing-method stub fails.
-  Test 4: ``PLATFORM_REGISTRY`` is wired but empty out of the box; Phase 1
-          must not register any concrete scrapers as a side effect of
-          importing ``pipeline.config``.
+  Test 4: ``PLATFORM_REGISTRY`` registers the Phase 2 BoardDocs scraper when
+          ``pipeline.boarddocs_scraper`` is imported.
 
 No network. No DB writes. No Gemini calls.
 """
@@ -39,7 +38,7 @@ from pipeline.config import (
 )
 
 # Capture the registry state at import time, before any test class has had a
-# chance to register a stub. This proves Phase 1 ships with an empty registry.
+# chance to register a stub. Phase 2 intentionally registers BoardDocs.
 _REGISTRY_AT_IMPORT = dict(PLATFORM_REGISTRY)
 
 
@@ -133,7 +132,7 @@ PLAINVILLE_CIVICPLUS = CivicPlusSourceConfig(
 )
 
 PLAINVILLE_SCHOOL_BOARDDOCS = BoardDocsSourceConfig(
-    name="plainville-school-committee-boarddocs",
+    name="boarddocs_plainville",
     state="ma",
     org="plainville",
     committee_id="A4EP6J588C05",
@@ -345,15 +344,13 @@ class TestProtocolConformance(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Test 4 — Registry is wired but empty in Phase 1
+# Test 4 — Registry includes the Phase 2 BoardDocs implementation
 # ---------------------------------------------------------------------------
 
 
 class TestRegistry(unittest.TestCase):
-    """``PLATFORM_REGISTRY`` must start empty after a clean import. Phase 1
-    must not register any concrete scrapers as a side effect of importing
-    ``pipeline.config``. Tests that mutate the registry restore it in
-    ``tearDown``."""
+    """``PLATFORM_REGISTRY`` includes BoardDocs after importing its module.
+    Tests that mutate the registry restore it in ``tearDown``."""
 
     def setUp(self) -> None:
         # Snapshot whatever state exists so we can restore it after the test.
@@ -364,9 +361,9 @@ class TestRegistry(unittest.TestCase):
         PLATFORM_REGISTRY.clear()
         PLATFORM_REGISTRY.update(self._snapshot)
 
-    def test_registry_starts_empty_at_import(self) -> None:
+    def test_registry_has_boarddocs_at_import(self) -> None:
         """Captured at import time (top of this module), before any test ran."""
-        self.assertEqual(_REGISTRY_AT_IMPORT, {})
+        self.assertEqual(_REGISTRY_AT_IMPORT, {"boarddocs": boarddocs_scraper.BoardDocsScraper})
 
     def test_get_platform_scraper_raises_when_empty(self) -> None:
         with self.assertRaises(KeyError):
