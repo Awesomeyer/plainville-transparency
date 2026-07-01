@@ -64,6 +64,7 @@ _DIGEST_BODY_SLUGS = (
     "King Philip School Committee",
     "Plainville School Committee",
     "Select Board",
+    "Planning Board",
 )
 
 
@@ -94,6 +95,7 @@ class DigestPreview:
     html: str
     summary_count: int
     body_count: int
+    summary_ids: tuple[int, ...] = ()
     video_count: int = 0
     video_ids: tuple[int, ...] = ()
 
@@ -231,13 +233,12 @@ def _render_digest_item(row: dict) -> str:
 
 
 def _render_video_item(row: dict) -> str:
+    body_slug = html.escape(row.get("body_slug") or "Unknown body")
     meeting_date = row.get("meeting_date") or "Unknown date"
-    title = html.escape(row.get("title") or "KP School Committee video")
+    title = html.escape(row.get("title") or "Meeting video")
     source_url = html.escape(row.get("source_url") or "")
     link = f' <a href="{source_url}">video</a>' if source_url else ""
-    return (
-        f"<li><strong>King Philip School Committee</strong> - {meeting_date}: {title}{link}</li>\n"
-    )
+    return f"<li><strong>{body_slug}</strong> - {meeting_date}: {title}{link}</li>\n"
 
 
 def _select_board_note(db: DB) -> str | None:
@@ -276,11 +277,11 @@ def build_weekly_digest_preview(db: DB) -> DigestPreview | None:
     placeholders = ",".join("?" for _ in _DIGEST_BODY_SLUGS)
     rows = db.fetchall(
         f"""
-        SELECT s.summary_text, s.created_at,
+        SELECT s.id AS summary_id, s.summary_text, s.created_at,
                d.body_slug, d.meeting_date, d.doc_type, d.title, d.source_url
         FROM summaries s
         JOIN documents d ON d.id = s.document_id
-        WHERE s.created_at >= datetime('now', '-7 days')
+        WHERE s.digest_sent_at IS NULL
           AND d.body_slug IN ({placeholders})
         ORDER BY d.body_slug, d.meeting_date DESC
         """,
@@ -291,15 +292,14 @@ def build_weekly_digest_preview(db: DB) -> DigestPreview | None:
         """
         SELECT id, body_slug, meeting_date, title, source_url, first_seen_at
         FROM meeting_videos
-        WHERE first_seen_at >= datetime('now', '-7 days')
-          AND baseline_seen = 0
+        WHERE baseline_seen = 0
           AND digest_sent_at IS NULL
         ORDER BY COALESCE(meeting_date, '') DESC, title
         """,
     )
 
     if not rows and not videos:
-        logger.info("No new summaries or videos in the past 7 days - skipping digest")
+        logger.info("No unsent summaries or videos - skipping digest")
         return None
 
     # Group by body_slug
@@ -329,7 +329,7 @@ def build_weekly_digest_preview(db: DB) -> DigestPreview | None:
         )
     if videos:
         html_parts.append(
-            f"<li>{len(videos)} new KP meeting {'video' if len(videos) == 1 else 'videos'}.</li>\n"
+            f"<li>{len(videos)} new meeting {'video' if len(videos) == 1 else 'videos'}.</li>\n"
         )
     html_parts.append(
         f"<li>{len(upcoming_rows)} upcoming "
@@ -388,6 +388,7 @@ def build_weekly_digest_preview(db: DB) -> DigestPreview | None:
         html=html,
         summary_count=len(rows),
         body_count=len(bodies),
+        summary_ids=tuple(int(row["summary_id"]) for row in rows),
         video_count=len(videos),
         video_ids=tuple(int(row["id"]) for row in videos),
     )
@@ -400,12 +401,12 @@ def send_weekly_digest(
     preview_html_path: str | None = None,
 ) -> None:
     """
-    Send a digest of all summaries created in the past 7 days, grouped by body.
-    Silently skips if there are no new summaries.
+    Send a digest of unsent summaries and videos, grouped by body.
+    Silently skips if there are no unsent items.
     """
     preview = build_weekly_digest_preview(db)
     if preview is None:
-        logger.info("No new summaries or videos in the past 7 days - skipping digest")
+        logger.info("No unsent summaries or videos - skipping digest")
         return
 
     logger.info(
@@ -430,6 +431,12 @@ def send_weekly_digest(
         return
 
     _send_email(config, preview.subject, preview.html)
+    if preview.summary_ids:
+        placeholders = ",".join("?" for _ in preview.summary_ids)
+        db.execute(
+            f"UPDATE summaries SET digest_sent_at = datetime('now') WHERE id IN ({placeholders})",
+            preview.summary_ids,
+        )
     if preview.video_ids:
         placeholders = ",".join("?" for _ in preview.video_ids)
         db.execute(
@@ -437,6 +444,7 @@ def send_weekly_digest(
             f"WHERE id IN ({placeholders})",
             preview.video_ids,
         )
+    if preview.summary_ids or preview.video_ids:
         db.commit()
 
 

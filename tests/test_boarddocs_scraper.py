@@ -12,7 +12,7 @@ from pipeline.config import (
     PlatformScraper,
     get_platform_scraper,
 )
-from pipeline.db import DB
+from pipeline.db import DB, ensure_body, insert_document
 from tests.test_config import PLAINVILLE_SCHOOL_BOARDDOCS
 
 
@@ -167,6 +167,43 @@ class BoardDocsBehaviorParityTests(unittest.TestCase):
                 "documents_inserted": 1,
             },
         )
+
+    def test_legacy_print_url_counts_as_existing_agenda(self) -> None:
+        cfg = _valid_config()
+        scraper = BoardDocsScraper(cfg)
+        meetings = [{"numberdate": "20260507", "name": "Regular Meeting", "unique": "meeting-1"}]
+        ensure_body(self.db, cfg.body_slug)
+        insert_document(
+            self.db,
+            {
+                "body_slug": cfg.body_slug,
+                "doc_type": "Agenda",
+                "meeting_date": "2026-05-07",
+                "title": "Regular Meeting",
+                "source_url": (
+                    "https://go.boarddocs.com/ma/plainville/Board.nsf/"
+                    "PRINT-AgendaDetailed?id=meeting-1"
+                ),
+                "document_format": "html",
+            },
+        )
+
+        with (
+            mock.patch.object(scraper, "_get_meeting_list", return_value=meetings),
+            mock.patch.object(
+                scraper,
+                "_get_agenda_html",
+                return_value="<html><body>Agenda</body></html>",
+            ),
+            mock.patch("pipeline.boarddocs_scraper.time.sleep", return_value=None),
+        ):
+            results = scraper.scrape(db=self.db, run_id="run-3", recent_only=True)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].documents_inserted, 0)
+        self.assertEqual(results[0].documents_skipped, 1)
+        document_count = self.db.fetchone("SELECT COUNT(*) AS count FROM documents")
+        self.assertEqual(document_count, {"count": 1})
 
 
 if __name__ == "__main__":

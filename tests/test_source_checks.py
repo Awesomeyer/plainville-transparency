@@ -535,16 +535,70 @@ class SchedulerSourceCheckTests(unittest.TestCase):
                     db,
                     body_slug="King Philip School Committee",
                     limit=scheduler._SUMMARIZE_LIMIT,
+                    fetched_within_days=scheduler._SCHEDULED_SUMMARIZE_RETRY_DAYS,
                 ),
                 mock.call(
                     db,
                     body_slug="Plainville School Committee",
                     limit=scheduler._SUMMARIZE_LIMIT,
+                    fetched_within_days=scheduler._SCHEDULED_SUMMARIZE_RETRY_DAYS,
                 ),
-                mock.call(db, body_slug="Select Board", limit=scheduler._SUMMARIZE_LIMIT),
-                mock.call(db, body_slug="Planning Board", limit=scheduler._SUMMARIZE_LIMIT),
+                mock.call(
+                    db,
+                    body_slug="Select Board",
+                    limit=scheduler._SUMMARIZE_LIMIT,
+                    fetched_within_days=scheduler._SCHEDULED_SUMMARIZE_RETRY_DAYS,
+                ),
+                mock.call(
+                    db,
+                    body_slug="Planning Board",
+                    limit=scheduler._SUMMARIZE_LIMIT,
+                    fetched_within_days=scheduler._SCHEDULED_SUMMARIZE_RETRY_DAYS,
+                ),
             ],
         )
+        db.close.assert_called_once()
+
+    def test_phase_summarize_continues_after_one_body_fails(self) -> None:
+        db = mock.Mock()
+
+        with (
+            mock.patch("pipeline.scheduler.get_db", return_value=db),
+            mock.patch("pipeline.scheduler.run_summarizer") as run_summarizer,
+        ):
+            run_summarizer.side_effect = [
+                None,
+                RuntimeError("slow model failure"),
+                None,
+                None,
+            ]
+
+            with self.assertLogs("pipeline.scheduler", level="ERROR") as logs:
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    "Plainville School Committee",
+                ):
+                    scheduler._phase_summarize()
+
+        self.assertEqual(len(run_summarizer.call_args_list), 4)
+        self.assertIn(
+            "Summarize failed for Plainville School Committee; continuing",
+            "\n".join(logs.output),
+        )
+        db.close.assert_called_once()
+
+    def test_phase_video_discovery_runs_kp_and_northtv_discovery(self) -> None:
+        db = mock.Mock()
+
+        with (
+            mock.patch("pipeline.scheduler.get_db", return_value=db),
+            mock.patch("pipeline.scheduler.discover_kp_meeting_videos") as kp_videos,
+            mock.patch("pipeline.scheduler.discover_northtv_meeting_videos") as northtv_videos,
+        ):
+            scheduler._phase_video_discovery()
+
+        kp_videos.assert_called_once_with(db)
+        northtv_videos.assert_called_once_with(db)
         db.close.assert_called_once()
 
     def test_run_job_returns_failure_status_when_scrape_phase_fails(self) -> None:
@@ -635,6 +689,47 @@ class SchedulerSourceCheckTests(unittest.TestCase):
         self.assertEqual(status.exit_code, 0)
         self.assertEqual(status.source_check_count, 4)
         self.assertEqual(status.failed_phases, ())
+
+    def test_run_job_checks_digest_every_day(self) -> None:
+        results = [
+            SourceCheckResult(
+                run_id="run-1",
+                source_key="boarddocs_plainville_plainville_school_committee",
+                scraper_name="boarddocs_plainville",
+                body_slug="Plainville School Committee",
+            ).finish(),
+            SourceCheckResult(
+                run_id="run-1",
+                source_key="civicplus_plainville_select_board",
+                scraper_name="civicplus_plainville",
+                body_slug="Select Board",
+            ).finish(),
+            SourceCheckResult(
+                run_id="run-1",
+                source_key="civicplus_plainville_planning_board",
+                scraper_name="civicplus_plainville",
+                body_slug="Planning Board",
+            ).finish(),
+            SourceCheckResult(
+                run_id="run-1",
+                source_key="kingphilip_scraper_king_philip_school_committee",
+                scraper_name="kingphilip_scraper",
+                body_slug="King Philip School Committee",
+            ).finish(),
+        ]
+        config = mock.Mock()
+
+        with (
+            mock.patch("pipeline.scheduler._phase_scrape", return_value=results),
+            mock.patch("pipeline.scheduler._phase_summarize"),
+            mock.patch("pipeline.scheduler._phase_video_discovery"),
+            mock.patch("pipeline.scheduler.EmailConfig.from_env", return_value=config),
+            mock.patch("pipeline.scheduler._phase_alert_and_digest") as alert_digest,
+        ):
+            status = scheduler.run_job()
+
+        self.assertTrue(status.ok)
+        alert_digest.assert_called_once_with(True, config)
 
 
 if __name__ == "__main__":

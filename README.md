@@ -1,8 +1,9 @@
 # plainville-transparency-v3
 
 Civic transparency tool for Plainville, MA. Scrapes meeting documents from town and school
-governing bodies, generates plain-English AI summaries via Gemini, and delivers them as a
-weekly email digest. Alerts immediately when the KP Policy Subcommittee posts a new agenda.
+governing bodies, generates plain-English AI summaries via Gemini, and delivers new items
+as a daily email digest. Alerts immediately when the KP Policy Subcommittee posts a new
+agenda.
 
 Replaces [plainville-transparency-v2](https://github.com/Awesomeyer/plainville-transparency-v2),
 which grew an admin pipeline and staging queue that wasn't serving the core need.
@@ -12,9 +13,9 @@ which grew an admin pipeline and staging queue that wasn't serving the core need
 ## What this does
 
 - **Scrapes** agendas, minutes, and packets from CivicPlus, BoardDocs, and kingphilip.org
-- **Discovers** King Philip School Committee videos from Wrentham Cable 8/Dacast
+- **Discovers** meeting videos from Wrentham Cable 8/Dacast/TelVue and Plainville North TV
 - **Summarizes** each document with Gemini 2.5 Flash (free tier)
-- **Emails** a weekly digest of new summaries and newly discovered KP videos via Gmail SMTP
+- **Emails** a daily digest of unsent summaries and newly discovered KP videos via Gmail SMTP
 - **Alerts** immediately when a new KP Policy Subcommittee meeting is posted (2-day notice window)
 - **Hosts** a minimal read-only website for browsing and searching summaries
 
@@ -27,9 +28,10 @@ pipeline/
   civicplus_scraper.py    ~20 Plainville municipal bodies (CivicPlus AgendaCenter)
   boarddocs_scraper.py    Plainville School Committee (BoardDocs API)
   kingphilip_scraper.py   King Philip Regional School Committee (WordPress)
-  kp_videos.py            King Philip meeting video discovery (Wrentham Cable 8/Dacast)
+  kp_videos.py            King Philip meeting video discovery (Wrentham Cable 8/Dacast/TelVue)
+  northtv_videos.py       Plainville Select Board, Planning Board, and School Committee videos
   summarize.py            Gemini summarization; summaries auto-approved
-  digest.py               Weekly digest email + KP Policy Subcommittee alert
+  digest.py               Daily once-only digest email + KP Policy Subcommittee alert
 
 api/
   main.py                 FastAPI app (read-only public routes only)
@@ -37,7 +39,7 @@ api/
 
 Scheduler (APScheduler):
   Daily   → kingphilip_scraper → alert if new Policy Subcommittee meeting
-  Weekly  → all scrapers → summarize → digest email
+  Daily   → all scrapers → summarize → digest email if unsent items exist
 ```
 
 ---
@@ -123,10 +125,28 @@ Run the current dependency-free tests with:
 uv run python -m unittest discover -s tests
 ```
 
-Preview the rendered weekly digest without Gmail config or sending:
+Preview the rendered digest without Gmail config or sending:
 
 ```powershell
 uv run python -m pipeline.digest --digest-only --dry-run --preview-html tmp/digest-preview.html
+```
+
+To resolve a known KP PEG/TelVue video link without writing to the database:
+
+```powershell
+uv run python -m pipeline.kp_videos --add-url https://u.peg.tv/s/npubgw --dry-run
+```
+
+KP TelVue playlist discovery uses Wrentham Community Media's KP School Committee playlist:
+
+```text
+https://videoplayer.telvue.com/player/LEFTt0-lrx6nz0SEg8dynDnJ6DmlvOui/playlists/11739
+```
+
+To preview Plainville North TV video discovery without writing to the database:
+
+```powershell
+uv run python -m pipeline.northtv_videos --dry-run
 ```
 
 ## Daily automation on Windows
@@ -173,12 +193,15 @@ That wrapper uses a trusted Python executable outside the repo plus the repo roo
 `.venv\Scripts\python.exe` during unattended execution. The scheduler command is still
 `python -m pipeline.scheduler --run-now`, which performs the daily priority-body scrape,
 summarizes new priority-body documents, checks KP Policy Subcommittee alerts, refreshes
-KP meeting video discovery, and sends the weekly digest only on the configured weekly
-day. The scheduled priority bodies are King Philip School Committee, Plainville School
-Committee, Select Board, and Planning Board. The first KP video discovery run records the
-existing playlist as baseline; later newly discovered videos are eligible for the weekly
-digest. The default weekly digest day is Sunday; override it in `.env` with
-`SCHEDULER_WEEKLY_DAY=mon`, `tue`, etc.
+KP meeting video discovery, and sends a digest if unsent summaries or videos exist. KP
+video discovery checks the older Wrentham/Dacast playlist, the KP-specific TelVue
+playlist, and North TV archive pages for Select Board, Planning Board, and Plainville
+School Committee. Known KP PEG/TelVue direct links can also be imported with
+`pipeline.kp_videos --add-url`. The scheduled priority bodies are King Philip School
+Committee, Plainville School Committee, Select Board, and Planning Board. The first video
+discovery run for a body records the existing archive as baseline; later newly discovered
+videos are eligible for the once-only daily digest. Summaries and videos are marked with
+`digest_sent_at` after a real send so they are not intentionally repeated.
 
 The repo runner writes scheduled-run logs under `logs\scheduled-run-YYYYMMDD-HHMMSS.log`.
 Task Scheduler may point at the external hardened runner instead of `scripts\run_pipeline.ps1`.
@@ -213,8 +236,8 @@ To run the same daily job immediately without installing the task:
 .\scripts\run_pipeline.ps1
 ```
 
-Only use `-ForceDigest` when you intentionally want to send a digest outside the configured
-weekly day.
+`-ForceDigest` is retained for compatibility, but the scheduler now checks for unsent
+digest items every daily run.
 
 ---
 

@@ -162,9 +162,9 @@ foreach ($body in $PriorityBodies) {
         $PriorityBodiesSuccessForDate++
     }
     else {
+        $bodySlug = if ($body.body_slug) { $body.body_slug } else { "<unknown>" }
         $PriorityBodiesFailedOrMissingForDate += [ordered]@{
-            name = $body.name
-            slug = $body.slug
+            body_slug = $bodySlug
             source_check_run_id = if ($sc) { $sc.run_id } else { $null }
             source_check_status = if ($sc) { $sc.status } else { $null }
         }
@@ -289,7 +289,7 @@ else {
         foreach ($missing in $PriorityBodiesFailedOrMissingForDate) {
             $missingRun = if ($missing.source_check_run_id) { $missing.source_check_run_id } else { "<none>" }
             $missingStatus = if ($missing.source_check_status) { $missing.source_check_status } else { "<none>" }
-            Write-Host "  $($missing.name): run_id=$missingRun status=$missingStatus"
+            Write-Host "  $($missing.body_slug): run_id=$missingRun status=$missingStatus"
         }
     }
 }

@@ -28,7 +28,7 @@ class DigestDryRunTests(unittest.TestCase):
         self.db.close()
         self._tmp.cleanup()
 
-    def _insert_summary(self, body_slug: str = "Select Board", title: str | None = None) -> None:
+    def _insert_summary(self, body_slug: str = "Select Board", title: str | None = None) -> int:
         ensure_body(self.db, body_slug)
         doc_id = insert_document(
             self.db,
@@ -41,7 +41,7 @@ class DigestDryRunTests(unittest.TestCase):
                 "document_format": "html",
             },
         )
-        self.db.execute(
+        cur = self.db.execute(
             """
             INSERT INTO summaries (document_id, body_slug, meeting_date, summary_text, model_used)
             VALUES (?, ?, ?, ?, ?)
@@ -56,6 +56,7 @@ class DigestDryRunTests(unittest.TestCase):
         )
         self.db.execute("UPDATE documents SET summarized = 1 WHERE id = ?", (doc_id,))
         self.db.commit()
+        return int(cur.lastrowid)
 
     def _insert_policy_doc(self) -> int:
         ensure_body(self.db, "King Philip School Committee")
@@ -72,7 +73,7 @@ class DigestDryRunTests(unittest.TestCase):
         )
 
     def test_digest_dry_run_requires_no_gmail_config_and_sends_nothing(self) -> None:
-        self._insert_summary()
+        summary_id = self._insert_summary()
 
         with (
             mock.patch.dict("os.environ", {}, clear=True),
@@ -90,6 +91,10 @@ class DigestDryRunTests(unittest.TestCase):
         text = "\n".join(logs.output)
         self.assertIn("Digest: 1 summary/summaries and 0 video(s) to include", text)
         self.assertIn("[dry-run] Would send digest", text)
+        row = self.db.fetchone("SELECT digest_sent_at FROM summaries WHERE id = ?", (summary_id,))
+        self.assertIsNotNone(row)
+        assert row is not None
+        self.assertIsNone(row["digest_sent_at"])
 
     def test_digest_preview_writes_same_rendered_html_without_sending(self) -> None:
         self._insert_summary()
@@ -129,7 +134,7 @@ class DigestDryRunTests(unittest.TestCase):
         self.assertNotIn("{{", expected.html)
         self.assertNotIn("}}", expected.html)
 
-    def test_digest_preview_includes_only_designated_three_summary_bodies(self) -> None:
+    def test_digest_preview_includes_only_priority_summary_bodies(self) -> None:
         self._insert_summary("King Philip School Committee", "KP Meeting Packet")
         self._insert_summary("Plainville School Committee", "Plainville School Agenda")
         self._insert_summary("Select Board", "Select Board Agenda")
@@ -139,24 +144,27 @@ class DigestDryRunTests(unittest.TestCase):
         preview = build_weekly_digest_preview(self.db)
 
         assert preview is not None
-        self.assertEqual(preview.summary_count, 3)
-        self.assertEqual(preview.body_count, 3)
+        self.assertEqual(preview.summary_count, 4)
+        self.assertEqual(preview.body_count, 4)
         self.assertIn("KP Meeting Packet", preview.html)
         self.assertIn("Plainville School Agenda", preview.html)
         self.assertIn("Select Board Agenda", preview.html)
-        self.assertNotIn("Planning Board Hearing", preview.html)
+        self.assertIn("Planning Board Hearing", preview.html)
         self.assertNotIn("Conservation Agenda", preview.html)
 
-    def test_digest_includes_new_nonbaseline_kp_videos(self) -> None:
+    def test_digest_includes_new_nonbaseline_meeting_videos(self) -> None:
         insert_or_update_meeting_video(
             self.db,
             {
-                "body_slug": "King Philip School Committee",
-                "meeting_date": "2026-03-23",
-                "title": "KP School Committee - March 23, 2026",
-                "source_url": "https://iframe.dacast.com/vod/account/video",
-                "video_provider": "dacast",
-                "provider_id": "account-vod-video",
+                "body_slug": "Select Board",
+                "meeting_date": "2026-05-26",
+                "title": "Plainville Select Board 5-26-26",
+                "source_url": (
+                    "https://plainville.northtv.net/plainville-select-board/"
+                    "plainville-select-board-5-26-26"
+                ),
+                "video_provider": "northtv",
+                "provider_id": "plainville-select-board:plainville-select-board-5-26-26",
             },
         )
 
@@ -166,8 +174,9 @@ class DigestDryRunTests(unittest.TestCase):
         self.assertEqual(preview.summary_count, 0)
         self.assertEqual(preview.video_count, 1)
         self.assertIn("<h2>New Meeting Videos</h2>", preview.html)
-        self.assertIn("KP School Committee - March 23, 2026", preview.html)
-        self.assertIn("https://iframe.dacast.com/vod/account/video", preview.html)
+        self.assertIn("<strong>Select Board</strong>", preview.html)
+        self.assertIn("Plainville Select Board 5-26-26", preview.html)
+        self.assertIn("https://plainville.northtv.net/plainville-select-board/", preview.html)
 
     def test_digest_excludes_baseline_kp_videos(self) -> None:
         insert_or_update_meeting_video(
@@ -183,6 +192,37 @@ class DigestDryRunTests(unittest.TestCase):
             baseline_seen=True,
         )
 
+        self.assertIsNone(build_weekly_digest_preview(self.db))
+
+    def test_digest_excludes_sent_summaries(self) -> None:
+        summary_id = self._insert_summary("Planning Board", "Planning Board Hearing")
+        self.db.execute(
+            "UPDATE summaries SET digest_sent_at = datetime('now') WHERE id = ?",
+            (summary_id,),
+        )
+        self.db.commit()
+
+        self.assertIsNone(build_weekly_digest_preview(self.db))
+
+    def test_sent_digest_marks_included_summaries(self) -> None:
+        summary_id = self._insert_summary("Planning Board", "Planning Board Hearing")
+        config = EmailConfig(
+            gmail_user="test@example.invalid",
+            gmail_app_password="test",
+            alert_email="test@example.invalid",
+        )
+
+        with mock.patch("pipeline.digest._send_email") as send_email:
+            send_weekly_digest(self.db, config)
+
+        send_email.assert_called_once()
+        row = self.db.fetchone(
+            "SELECT digest_sent_at FROM summaries WHERE id = ?",
+            (summary_id,),
+        )
+        self.assertIsNotNone(row)
+        assert row is not None
+        self.assertIsNotNone(row["digest_sent_at"])
         self.assertIsNone(build_weekly_digest_preview(self.db))
 
     def test_sent_digest_marks_included_videos(self) -> None:

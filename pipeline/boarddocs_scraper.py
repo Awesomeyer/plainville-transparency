@@ -84,6 +84,14 @@ def get_agenda_html(session: requests.Session, meeting_unique: str) -> str:
     return resp.text
 
 
+def _agenda_public_url(public_base: str, meeting_unique: str) -> str:
+    return f"{public_base}/Public?open&id={meeting_unique}"
+
+
+def _legacy_agenda_print_url(public_base: str, meeting_unique: str) -> str:
+    return f"{public_base}/PRINT-AgendaDetailed?id={meeting_unique}"
+
+
 # ---------------------------------------------------------------------------
 # Parsing helpers
 # ---------------------------------------------------------------------------
@@ -254,7 +262,7 @@ class BoardDocsScraper:
             if meeting_date:
                 result.note_document(
                     meeting_date=meeting_date.isoformat(),
-                    source_url=f"{self._public_base}/PRINT-AgendaDetailed?id={m['unique']}",
+                    source_url=_agenda_public_url(self._public_base, m["unique"]),
                 )
 
         if dry_run:
@@ -278,9 +286,13 @@ class BoardDocsScraper:
             meeting_name = m.get("name", "Untitled")
             meeting_unique = m["unique"]
             doc_type = m["_doc_type"]
-            agenda_url = f"{self._public_base}/PRINT-AgendaDetailed?id={meeting_unique}"
+            agenda_url = _agenda_public_url(self._public_base, meeting_unique)
+            legacy_agenda_url = _legacy_agenda_print_url(self._public_base, meeting_unique)
 
-            agenda_already_fetched = url_already_fetched(db, agenda_url)
+            agenda_already_fetched = url_already_fetched(db, agenda_url) or url_already_fetched(
+                db,
+                legacy_agenda_url,
+            )
             if agenda_already_fetched:
                 result.documents_skipped += 1
 

@@ -93,6 +93,24 @@ class BoardDocsParserTests(unittest.TestCase):
         self.assertEqual(boarddocs_scraper._parse_numberdate("20260507"), date(2026, 5, 7))
         self.assertIsNone(boarddocs_scraper._parse_numberdate("not-a-date"))
 
+    def test_agenda_public_url_uses_browser_openable_boarddocs_route(self) -> None:
+        self.assertEqual(
+            boarddocs_scraper._agenda_public_url(
+                boarddocs_scraper.PUBLIC_BASE_URL,
+                "DTLKVL53B079",
+            ),
+            "https://go.boarddocs.com/ma/plainville/Board.nsf/Public?open&id=DTLKVL53B079",
+        )
+
+    def test_legacy_agenda_print_url_preserved_for_duplicate_detection(self) -> None:
+        self.assertEqual(
+            boarddocs_scraper._legacy_agenda_print_url(
+                boarddocs_scraper.PUBLIC_BASE_URL,
+                "DTLKVL53B079",
+            ),
+            "https://go.boarddocs.com/ma/plainville/Board.nsf/PRINT-AgendaDetailed?id=DTLKVL53B079",
+        )
+
     def test_classify_meeting_type(self) -> None:
         self.assertEqual(boarddocs_scraper._classify_meeting_type("Approved Minutes"), "Minutes")
         self.assertEqual(boarddocs_scraper._classify_meeting_type("Regular Meeting"), "Agenda")

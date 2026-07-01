@@ -7,15 +7,25 @@ from pathlib import Path
 from pipeline.db import DB
 from pipeline.kp_videos import (
     _extract_playlist_content_id,
+    _fetch_telvue_playlist_items,
     _meeting_date_from_title,
     discover_kp_meeting_videos,
+    import_kp_meeting_video_url,
+    resolve_telvue_meeting_video,
 )
 
 
 class FakeResponse:
-    def __init__(self, *, text: str = "", payload: dict | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        text: str = "",
+        payload: dict | None = None,
+        url: str = "https://example.test",
+    ) -> None:
         self.text = text
         self._payload = payload or {}
+        self.url = url
 
     def raise_for_status(self) -> None:
         return None
@@ -58,6 +68,63 @@ class FakeSession:
                 }
             }
         )
+
+
+class FakeTelVueSession:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    def get(self, url: str, **kwargs: object) -> FakeResponse:
+        self.calls.append({"url": url, **kwargs})
+        return FakeResponse(
+            url=(
+                "https://videoplayer.telvue.com/player/LEFTt0-lrx6nz0SEg8dynDnJ6DmlvOui/"
+                "media/1023024?fullscreen=false&showtabssearch=false"
+            ),
+            text=(
+                "<html><head><title>KP School Committee Meeting May 14, 2026</title></head>"
+                "<script>"
+                "Player.setupData['playlist'] = ["
+                '{"title":"KP School Committee Meeting May 14, 2026",'
+                '"file":"https://telvuevod-secure.akamaized.net/vodhls/master.m3u8",'
+                '"mediaid":"medium/1023024",'
+                '"image":"/dynamicthumb/1023024.jpg",'
+                '"duration":1766,'
+                '"tracks":[]}'
+                "];"
+                "</script></html>"
+            ),
+        )
+
+
+class FakeTelVuePlaylistSession:
+    def get(self, url: str, **kwargs: object) -> FakeResponse:
+        return FakeResponse(
+            url=url,
+            text=(
+                '<html><body><ol id="collection-items">'
+                '<li class="list-group-item video-item-container collection-item">'
+                '<a href="/player/LEFTt0-lrx6nz0SEg8dynDnJ6DmlvOui/playlists/11739/media/1012021">'
+                '<img class="video-thumbnail" src="/dynamicthumb/march.jpg" />'
+                "</a>"
+                '<span class="h4 title block">KP School Committee - March 23, 2026</span>'
+                "</li>"
+                '<li class="list-group-item video-item-container collection-item">'
+                '<a href="/player/LEFTt0-lrx6nz0SEg8dynDnJ6DmlvOui/playlists/11739/media/1023024">'
+                '<img class="video-thumbnail" src="/dynamicthumb/may.jpg" />'
+                "</a>"
+                '<span class="h4 title block">KP School Committee Meeting May 14, 2026</span>'
+                "</li>"
+                "</ol></body></html>"
+            ),
+        )
+
+
+class FakeCombinedVideoSession(FakeSession):
+    def get(self, url: str, **kwargs: object) -> FakeResponse:
+        if "videoplayer.telvue.com" in url:
+            return FakeTelVuePlaylistSession().get(url, **kwargs)
+        return super().get(url, **kwargs)
 
 
 class KPVideoDiscoveryTests(unittest.TestCase):
@@ -129,6 +196,80 @@ class KPVideoDiscoveryTests(unittest.TestCase):
         row = self.db.fetchone("SELECT baseline_seen FROM meeting_videos WHERE id = ?", (ids[0],))
 
         self.assertEqual(row, {"baseline_seen": 0})
+
+    def test_resolves_telvue_short_link_metadata(self) -> None:
+        video = resolve_telvue_meeting_video(
+            "https://u.peg.tv/s/npubgw",
+            session=FakeTelVueSession(),
+        )
+
+        self.assertEqual(video.video_provider, "telvue")
+        self.assertEqual(video.provider_id, "1023024")
+        self.assertEqual(video.title, "KP School Committee Meeting May 14, 2026")
+        self.assertEqual(video.meeting_date, "2026-05-14")
+        self.assertEqual(
+            video.source_url,
+            "https://videoplayer.telvue.com/player/LEFTt0-lrx6nz0SEg8dynDnJ6DmlvOui/media/1023024",
+        )
+
+    def test_import_telvue_url_records_new_video_as_nonbaseline(self) -> None:
+        video_id = import_kp_meeting_video_url(
+            self.db,
+            "https://u.peg.tv/s/npubgw",
+            session=FakeTelVueSession(),
+        )
+
+        row = self.db.fetchone("SELECT * FROM meeting_videos WHERE id = ?", (video_id,))
+
+        self.assertIsNotNone(row)
+        assert row is not None
+        self.assertEqual(row["video_provider"], "telvue")
+        self.assertEqual(row["provider_id"], "1023024")
+        self.assertEqual(row["baseline_seen"], 0)
+
+    def test_fetch_telvue_kp_playlist_items(self) -> None:
+        videos = _fetch_telvue_playlist_items(session=FakeTelVuePlaylistSession())
+
+        self.assertEqual([video.provider_id for video in videos], ["1012021", "1023024"])
+        self.assertEqual(videos[0].video_provider, "telvue")
+        self.assertEqual(videos[0].meeting_date, "2026-03-23")
+        self.assertEqual(
+            videos[0].source_url,
+            "https://videoplayer.telvue.com/player/LEFTt0-lrx6nz0SEg8dynDnJ6DmlvOui/media/1012021",
+        )
+        self.assertEqual(
+            videos[0].thumbnail_url,
+            "https://videoplayer.telvue.com/dynamicthumb/march.jpg",
+        )
+
+    def test_telvue_playlist_archive_items_do_not_repeat_known_dates(self) -> None:
+        self.db.execute(
+            """
+            INSERT INTO meeting_videos
+                (body_slug, meeting_date, title, source_url, video_provider, provider_id,
+                 baseline_seen)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "King Philip School Committee",
+                "2026-05-14",
+                "Known May video",
+                "https://videoplayer.telvue.com/player/LEFTt0-lrx6nz0SEg8dynDnJ6DmlvOui/"
+                "media/1023024",
+                "telvue",
+                "1023024",
+                0,
+            ),
+        )
+        self.db.commit()
+
+        discover_kp_meeting_videos(self.db, session=FakeCombinedVideoSession())
+        row = self.db.fetchone(
+            "SELECT baseline_seen FROM meeting_videos WHERE video_provider = 'telvue' "
+            "AND provider_id = '1012021'"
+        )
+
+        self.assertEqual(row, {"baseline_seen": 1})
 
 
 if __name__ == "__main__":

@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS summaries (
     model_used     TEXT NOT NULL,
     input_tokens   INTEGER NOT NULL DEFAULT 0,
     output_tokens  INTEGER NOT NULL DEFAULT 0,
-    created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+    digest_sent_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS source_check_runs (
@@ -108,12 +109,28 @@ class DB:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.executescript(_DDL)
+        self._migrate()
         self._conn.commit()
 
     def close(self) -> None:
         if self._conn:
             self._conn.close()
             self._conn = None
+
+    def _migrate(self) -> None:
+        assert self._conn is not None
+        summary_columns = {
+            row["name"] for row in self._conn.execute("PRAGMA table_info(summaries)").fetchall()
+        }
+        if "digest_sent_at" not in summary_columns:
+            self._conn.execute("ALTER TABLE summaries ADD COLUMN digest_sent_at TEXT")
+            self._conn.execute(
+                """
+                UPDATE summaries
+                SET digest_sent_at = created_at
+                WHERE digest_sent_at IS NULL
+                """
+            )
 
     def __enter__(self) -> DB:
         self.connect()

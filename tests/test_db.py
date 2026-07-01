@@ -40,6 +40,53 @@ class DBInsertQueryTests(unittest.TestCase):
         self.assertEqual(body, {"slug": "Select Board", "display_name": "Select Board"})
         self.assertEqual(bodies, [{"slug": "Select Board"}])
 
+    def test_connect_migrates_existing_summaries_as_digest_sent(self) -> None:
+        self.db.close()
+        legacy_path = Path(self._tmp.name) / "legacy.db"
+        conn = sqlite3.connect(legacy_path)
+        conn.executescript(
+            """
+            CREATE TABLE summaries (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                document_id    INTEGER NOT NULL UNIQUE,
+                body_slug      TEXT NOT NULL,
+                meeting_date   TEXT,
+                summary_text   TEXT NOT NULL,
+                model_used     TEXT NOT NULL,
+                input_tokens   INTEGER NOT NULL DEFAULT 0,
+                output_tokens  INTEGER NOT NULL DEFAULT 0,
+                created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            INSERT INTO summaries
+                (document_id, body_slug, meeting_date, summary_text, model_used, created_at)
+            VALUES
+                (
+                    1,
+                    'Select Board',
+                    '2026-05-20',
+                    'Existing summary',
+                    'test',
+                    '2026-05-21 08:00:00'
+                );
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        migrated = DB(str(legacy_path))
+        migrated.connect()
+        try:
+            row = migrated.fetchone("SELECT digest_sent_at FROM summaries WHERE document_id = 1")
+        finally:
+            migrated.close()
+
+        self.assertIsNotNone(row)
+        assert row is not None
+        self.assertEqual(row["digest_sent_at"], "2026-05-21 08:00:00")
+
+        self.db = DB(str(self.db_path))
+        self.db.connect()
+
     def test_insert_document_creates_meeting_and_preserves_document_fields(self) -> None:
         ensure_body(self.db, "King Philip School Committee")
 
