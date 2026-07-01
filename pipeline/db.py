@@ -96,6 +96,38 @@ CREATE TABLE IF NOT EXISTS meeting_videos (
 
 CREATE INDEX IF NOT EXISTS idx_meeting_videos_body_seen
 ON meeting_videos (body_slug, first_seen_at);
+
+CREATE TABLE IF NOT EXISTS meeting_recordings (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    meeting_video_id    INTEGER REFERENCES meeting_videos(id),
+    body_slug           TEXT NOT NULL,
+    meeting_date        TEXT,
+    title               TEXT NOT NULL,
+    provider            TEXT NOT NULL,
+    provider_id         TEXT NOT NULL,
+    page_url            TEXT NOT NULL,
+    playback_url        TEXT,
+    thumbnail_url       TEXT,
+    first_seen_at       TEXT NOT NULL DEFAULT (datetime('now')),
+    last_seen_at        TEXT NOT NULL DEFAULT (datetime('now')),
+    transcript_status   TEXT NOT NULL DEFAULT 'not_started'
+                            CHECK (transcript_status IN (
+                                'not_started',
+                                'queued',
+                                'caption_found',
+                                'transcribed',
+                                'failed',
+                                'skipped'
+                            )),
+    transcript_path     TEXT,
+    summary_path        TEXT,
+    error_summary       TEXT,
+    UNIQUE (meeting_video_id),
+    UNIQUE (provider, provider_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_meeting_recordings_queue
+ON meeting_recordings (body_slug, transcript_status, first_seen_at);
 """
 
 
@@ -338,3 +370,104 @@ def count_meeting_videos(db: DB, *, body_slug: str | None = None) -> int:
     else:
         row = db.fetchone("SELECT COUNT(*) AS count FROM meeting_videos")
     return int(row["count"] if row else 0)
+
+
+def insert_or_update_meeting_recording(db: DB, row: dict) -> int:
+    """
+    Insert or refresh one recording metadata row and return its id.
+
+    Required keys: body_slug, title, provider, provider_id, page_url
+    Optional keys: meeting_video_id, meeting_date, playback_url, thumbnail_url,
+    transcript_status, transcript_path, summary_path, error_summary
+    """
+    existing = db.fetchone(
+        """
+        SELECT id
+        FROM meeting_recordings
+        WHERE (meeting_video_id IS NOT NULL AND meeting_video_id = ?)
+           OR (provider = ? AND provider_id = ?)
+        """,
+        (row.get("meeting_video_id"), row["provider"], row["provider_id"]),
+    )
+    if existing:
+        db.execute(
+            """
+            UPDATE meeting_recordings
+            SET meeting_video_id = COALESCE(?, meeting_video_id),
+                body_slug = ?,
+                meeting_date = ?,
+                title = ?,
+                page_url = ?,
+                playback_url = ?,
+                thumbnail_url = ?,
+                last_seen_at = datetime('now')
+            WHERE id = ?
+            """,
+            (
+                row.get("meeting_video_id"),
+                row["body_slug"],
+                row.get("meeting_date"),
+                row["title"],
+                row["page_url"],
+                row.get("playback_url"),
+                row.get("thumbnail_url"),
+                existing["id"],
+            ),
+        )
+        db.commit()
+        return int(existing["id"])
+
+    cur = db.execute(
+        """
+        INSERT INTO meeting_recordings
+            (meeting_video_id, body_slug, meeting_date, title, provider, provider_id,
+             page_url, playback_url, thumbnail_url, transcript_status, transcript_path,
+             summary_path, error_summary)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            row.get("meeting_video_id"),
+            row["body_slug"],
+            row.get("meeting_date"),
+            row["title"],
+            row["provider"],
+            row["provider_id"],
+            row["page_url"],
+            row.get("playback_url"),
+            row.get("thumbnail_url"),
+            row.get("transcript_status", "not_started"),
+            row.get("transcript_path"),
+            row.get("summary_path"),
+            row.get("error_summary"),
+        ),
+    )
+    db.commit()
+    return cur.lastrowid
+
+
+def list_recording_queue(
+    db: DB,
+    *,
+    body_slug: str | None = None,
+    limit: int | None = None,
+) -> list[dict]:
+    """Return recording metadata rows that have not been transcribed or skipped."""
+    params: list[object] = []
+    where = "WHERE transcript_status IN ('not_started', 'queued', 'caption_found', 'failed')"
+    if body_slug:
+        where += " AND body_slug = ?"
+        params.append(body_slug)
+    limit_clause = ""
+    if limit is not None:
+        limit_clause = " LIMIT ?"
+        params.append(limit)
+    return db.fetchall(
+        f"""
+        SELECT *
+        FROM meeting_recordings
+        {where}
+        ORDER BY meeting_date DESC, first_seen_at DESC, id DESC
+        {limit_clause}
+        """,
+        tuple(params),
+    )

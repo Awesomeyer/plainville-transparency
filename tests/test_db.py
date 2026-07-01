@@ -10,9 +10,11 @@ from pipeline.db import (
     count_meeting_videos,
     ensure_body,
     insert_document,
+    insert_or_update_meeting_recording,
     insert_or_update_meeting_video,
     insert_source_check_run,
     latest_source_check_by_body,
+    list_recording_queue,
     url_already_fetched,
 )
 
@@ -229,6 +231,82 @@ class DBInsertQueryTests(unittest.TestCase):
         assert row is not None
         self.assertEqual(row["title"], "KP School Committee - March 23, 2026 Updated")
         self.assertEqual(row["baseline_seen"], 1)
+
+    def test_insert_or_update_meeting_recording_tracks_metadata_without_transcript(self) -> None:
+        video_id = insert_or_update_meeting_video(
+            self.db,
+            {
+                "body_slug": "King Philip School Committee",
+                "meeting_date": "2026-06-15",
+                "title": "KP School Committee - June 15, 2026",
+                "source_url": "https://videoplayer.telvue.com/player/test/media/1031533",
+                "video_provider": "telvue",
+                "provider_id": "1031533",
+                "thumbnail_url": "https://example.test/thumb.jpg",
+            },
+        )
+
+        recording_id = insert_or_update_meeting_recording(
+            self.db,
+            {
+                "meeting_video_id": video_id,
+                "body_slug": "King Philip School Committee",
+                "meeting_date": "2026-06-15",
+                "title": "KP School Committee - June 15, 2026",
+                "provider": "telvue",
+                "provider_id": "1031533",
+                "page_url": "https://videoplayer.telvue.com/player/test/media/1031533",
+                "thumbnail_url": "https://example.test/thumb.jpg",
+            },
+        )
+        same_id = insert_or_update_meeting_recording(
+            self.db,
+            {
+                "meeting_video_id": video_id,
+                "body_slug": "King Philip School Committee",
+                "meeting_date": "2026-06-15",
+                "title": "KP School Committee - June 15, 2026 Updated",
+                "provider": "telvue",
+                "provider_id": "1031533",
+                "page_url": "https://videoplayer.telvue.com/player/test/media/1031533",
+            },
+        )
+
+        row = self.db.fetchone("SELECT * FROM meeting_recordings WHERE id = ?", (recording_id,))
+
+        self.assertEqual(same_id, recording_id)
+        self.assertIsNotNone(row)
+        assert row is not None
+        self.assertEqual(row["meeting_video_id"], video_id)
+        self.assertEqual(row["title"], "KP School Committee - June 15, 2026 Updated")
+        self.assertEqual(row["provider"], "telvue")
+        self.assertEqual(row["transcript_status"], "not_started")
+        self.assertIsNone(row["playback_url"])
+        self.assertIsNone(row["transcript_path"])
+        self.assertIsNone(row["summary_path"])
+
+    def test_list_recording_queue_excludes_completed_and_skipped_rows(self) -> None:
+        statuses = ("not_started", "queued", "caption_found", "failed", "transcribed", "skipped")
+        for status in statuses:
+            insert_or_update_meeting_recording(
+                self.db,
+                {
+                    "body_slug": "King Philip School Committee",
+                    "meeting_date": "2026-06-15",
+                    "title": f"Recording {status}",
+                    "provider": "telvue",
+                    "provider_id": status,
+                    "page_url": f"https://example.test/{status}",
+                    "transcript_status": status,
+                },
+            )
+
+        rows = list_recording_queue(self.db, body_slug="King Philip School Committee")
+
+        self.assertEqual(
+            [row["transcript_status"] for row in rows],
+            ["failed", "caption_found", "queued", "not_started"],
+        )
 
 
 class SourceCheckRunTests(unittest.TestCase):

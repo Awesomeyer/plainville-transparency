@@ -30,6 +30,7 @@ pipeline/
   kingphilip_scraper.py   King Philip Regional School Committee (WordPress)
   kp_videos.py            King Philip meeting video discovery (Wrentham Cable 8/Dacast/TelVue)
   northtv_videos.py       Plainville Select Board, Planning Board, and School Committee videos
+  recordings.py           v3.6 recording metadata queue (no media download/transcription)
   summarize.py            Gemini summarization; summaries auto-approved
   digest.py               Daily once-only digest email + KP Policy Subcommittee alert
 
@@ -149,6 +150,14 @@ To preview Plainville North TV video discovery without writing to the database:
 uv run python -m pipeline.northtv_videos --dry-run
 ```
 
+To preview v3.6 KP recording metadata queue creation from existing video rows without
+downloading media or transcribing audio:
+
+```powershell
+uv run python -m pipeline.recordings discover --dry-run
+uv run python -m pipeline.recordings queue
+```
+
 ## Daily automation on Windows
 
 For normal use, do not run the individual import/summarize/digest commands by hand.
@@ -202,6 +211,11 @@ Committee, Plainville School Committee, Select Board, and Planning Board. The fi
 discovery run for a body records the existing archive as baseline; later newly discovered
 videos are eligible for the once-only daily digest. Summaries and videos are marked with
 `digest_sent_at` after a real send so they are not intentionally repeated.
+
+v3.6 recording metadata is separate from digest video discovery. `pipeline.recordings`
+can create and list a manual KP recording queue from existing `meeting_videos` rows, but
+it is not scheduled and does not download media, call transcription services, call Gemini,
+send email, or publish transcript content.
 
 The repo runner writes scheduled-run logs under `logs\scheduled-run-YYYYMMDD-HHMMSS.log`.
 Task Scheduler may point at the external hardened runner instead of `scripts\run_pipeline.ps1`.

@@ -85,6 +85,11 @@ EXPECTED_COMMANDS = [
         "Dry-run previews KP alert candidates without Gmail config or sending.",
     ),
     (
+        "recording metadata queue",
+        "uv run python -m pipeline.recordings queue",
+        "Metadata-only v3.6 queue; does not download media, transcribe, summarize, or email.",
+    ),
+    (
         "local site",
         "uv run uvicorn api.main:app --reload",
         "Existing command.",
