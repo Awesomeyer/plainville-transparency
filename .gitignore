@@ -13,3 +13,4 @@ dist/
 tmp/
 .venv-old/
 docs/verification-*.md
+.claude/
