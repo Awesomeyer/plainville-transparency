@@ -165,6 +165,13 @@ media or transcribing audio:
 uv run python -m pipeline.recordings inspect-captions --provider-id 1026491
 ```
 
+To mark exactly one queued recording as selected for a future audio pilot without
+downloading media or transcribing audio:
+
+```powershell
+uv run python -m pipeline.recordings select-pilot --provider-id 1026491
+```
+
 ## Daily automation on Windows
 
 For normal use, do not run the individual import/summarize/digest commands by hand.

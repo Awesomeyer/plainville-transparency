@@ -13,6 +13,7 @@ from pipeline.recordings import (
     KP_BODY_SLUG,
     discover_recording_metadata,
     probe_caption_availability,
+    select_recording_pilot,
 )
 
 
@@ -86,6 +87,24 @@ class RecordingMetadataTests(unittest.TestCase):
                 "page_url": f"https://videoplayer.telvue.com/player/test/media/{provider_id}",
             },
         )
+
+    def _update_recording_status(
+        self,
+        recording_id: int,
+        *,
+        transcript_status: str,
+        error_summary: str | None = None,
+    ) -> None:
+        self.db.execute(
+            """
+            UPDATE meeting_recordings
+            SET transcript_status = ?,
+                error_summary = ?
+            WHERE id = ?
+            """,
+            (transcript_status, error_summary, recording_id),
+        )
+        self.db.commit()
 
     def test_discover_recording_metadata_defaults_to_nonbaseline_videos(self) -> None:
         baseline_id = self._insert_video(provider_id="baseline", baseline_seen=True)
@@ -201,6 +220,55 @@ class RecordingMetadataTests(unittest.TestCase):
         )
         self.assertEqual(stored["transcript_status"], "not_started")
         self.assertIsNone(stored["error_summary"])
+
+    def test_select_recording_pilot_marks_one_recording_as_queued(self) -> None:
+        recording_id = self._insert_recording()
+        self._update_recording_status(
+            recording_id,
+            transcript_status="not_started",
+            error_summary="Caption probe found no advertised caption tracks.",
+        )
+
+        result = select_recording_pilot(self.db, provider_id="1026491")
+
+        self.assertEqual(result.recording_id, recording_id)
+        self.assertEqual(result.previous_status, "not_started")
+        self.assertEqual(result.transcript_status, "queued")
+        self.assertFalse(result.dry_run)
+        self.assertIn("Caption probe found no advertised caption tracks.", result.error_summary)
+        self.assertIn("Selected for one-recording v3.6 audio pilot", result.error_summary)
+
+        stored = self.db.fetchone(
+            "SELECT transcript_status, error_summary FROM meeting_recordings WHERE id = ?",
+            (recording_id,),
+        )
+        self.assertEqual(stored["transcript_status"], "queued")
+        self.assertIn("media not downloaded", stored["error_summary"])
+
+    def test_select_recording_pilot_dry_run_does_not_update_queue_row(self) -> None:
+        recording_id = self._insert_recording()
+
+        result = select_recording_pilot(
+            self.db,
+            recording_id=recording_id,
+            dry_run=True,
+        )
+
+        self.assertTrue(result.dry_run)
+        self.assertEqual(result.transcript_status, "queued")
+        stored = self.db.fetchone(
+            "SELECT transcript_status, error_summary FROM meeting_recordings WHERE id = ?",
+            (recording_id,),
+        )
+        self.assertEqual(stored["transcript_status"], "not_started")
+        self.assertIsNone(stored["error_summary"])
+
+    def test_select_recording_pilot_rejects_terminal_rows(self) -> None:
+        recording_id = self._insert_recording()
+        self._update_recording_status(recording_id, transcript_status="skipped")
+
+        with self.assertRaisesRegex(ValueError, "Cannot select skipped"):
+            select_recording_pilot(self.db, recording_id=recording_id)
 
 
 if __name__ == "__main__":

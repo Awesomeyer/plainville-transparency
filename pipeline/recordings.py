@@ -56,6 +56,30 @@ class CaptionProbeResult:
         }
 
 
+@dataclass(frozen=True)
+class PilotSelectionResult:
+    recording_id: int
+    provider: str
+    provider_id: str
+    page_url: str
+    previous_status: str
+    transcript_status: str
+    error_summary: str
+    dry_run: bool = False
+
+    def to_row(self) -> dict:
+        return {
+            "recording_id": self.recording_id,
+            "provider": self.provider,
+            "provider_id": self.provider_id,
+            "page_url": self.page_url,
+            "previous_status": self.previous_status,
+            "transcript_status": self.transcript_status,
+            "error_summary": self.error_summary,
+            "dry_run": self.dry_run,
+        }
+
+
 def _meeting_video_to_recording_row(video: dict) -> dict:
     return {
         "meeting_video_id": video["id"],
@@ -273,6 +297,48 @@ def probe_caption_availability(
     return result
 
 
+def select_recording_pilot(
+    db: DB,
+    *,
+    recording_id: int | None = None,
+    provider_id: str | None = None,
+    dry_run: bool = False,
+) -> PilotSelectionResult:
+    """
+    Mark one recording as intentionally selected for a future audio pilot.
+
+    This is a queue metadata marker only. It does not fetch provider pages, request media
+    playlists, download media, transcribe audio, summarize, send email, or publish content.
+    """
+    recording = _select_one_recording(db, recording_id=recording_id, provider_id=provider_id)
+    previous_status = str(recording["transcript_status"])
+    if previous_status in {"transcribed", "skipped"}:
+        raise ValueError(f"Cannot select {previous_status} recording for pilot")
+
+    marker = "Selected for one-recording v3.6 audio pilot; media not downloaded."
+    prior_note = recording.get("error_summary")
+    error_summary = f"{prior_note} {marker}" if prior_note else marker
+    result = PilotSelectionResult(
+        recording_id=int(recording["id"]),
+        provider=recording["provider"],
+        provider_id=recording["provider_id"],
+        page_url=recording["page_url"],
+        previous_status=previous_status,
+        transcript_status="queued",
+        error_summary=error_summary,
+        dry_run=dry_run,
+    )
+
+    if not dry_run:
+        update_meeting_recording_status(
+            db,
+            result.recording_id,
+            transcript_status=result.transcript_status,
+            error_summary=result.error_summary,
+        )
+    return result
+
+
 def print_recordings(recordings: Iterable[dict], *, as_json: bool = False) -> None:
     rows = list(recordings)
     if as_json:
@@ -299,6 +365,19 @@ def print_caption_probe(result: CaptionProbeResult, *, as_json: bool = False) ->
     print(
         f"#{result.recording_id} {result.provider}/{result.provider_id}: "
         f"{status} ({result.track_count} track(s)); status={result.transcript_status}"
+    )
+
+
+def print_pilot_selection(result: PilotSelectionResult, *, as_json: bool = False) -> None:
+    row = result.to_row()
+    if as_json:
+        print(json.dumps(row, indent=2))
+        return
+
+    action = "would select" if result.dry_run else "selected"
+    print(
+        f"#{result.recording_id} {result.provider}/{result.provider_id}: "
+        f"{action} for pilot; status={result.transcript_status}"
     )
 
 
@@ -349,6 +428,20 @@ def main() -> None:
     )
     captions_parser.add_argument("--json", action="store_true", help="Emit JSON result.")
 
+    pilot_parser = subparsers.add_parser(
+        "select-pilot",
+        help="Mark one recording as selected for a future audio pilot without media access.",
+    )
+    pilot_selector = pilot_parser.add_mutually_exclusive_group(required=True)
+    pilot_selector.add_argument("--recording-id", type=int, help="meeting_recordings.id to mark.")
+    pilot_selector.add_argument("--provider-id", help="Provider media id to mark.")
+    pilot_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print the pilot marker without updating the queue row.",
+    )
+    pilot_parser.add_argument("--json", action="store_true", help="Emit JSON result.")
+
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -374,6 +467,14 @@ def main() -> None:
                 dry_run=args.dry_run,
             )
             print_caption_probe(result, as_json=args.json)
+        elif args.command == "select-pilot":
+            result = select_recording_pilot(
+                db,
+                recording_id=args.recording_id,
+                provider_id=args.provider_id,
+                dry_run=args.dry_run,
+            )
+            print_pilot_selection(result, as_json=args.json)
     finally:
         db.close()
 

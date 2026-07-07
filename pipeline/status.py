@@ -95,6 +95,11 @@ EXPECTED_COMMANDS = [
         "One-recording metadata-only v3.6 probe; inspects provider page tracks.",
     ),
     (
+        "recording pilot selection",
+        "uv run python -m pipeline.recordings select-pilot --provider-id 1026491",
+        "One-recording metadata marker for future pilot work; no media access.",
+    ),
+    (
         "local site",
         "uv run uvicorn api.main:app --reload",
         "Existing command.",
