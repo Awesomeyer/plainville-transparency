@@ -13,6 +13,7 @@ from pipeline.recordings import (
     KP_BODY_SLUG,
     discover_recording_metadata,
     plan_audio_pilot,
+    prepare_pilot_artifacts,
     probe_caption_availability,
     select_recording_pilot,
 )
@@ -33,6 +34,19 @@ class FakeCaptionSession:
 
     def get(self, url: str, **kwargs: object) -> FakeResponse:
         self.calls.append({"url": url, **kwargs})
+        return FakeResponse(self.page_html)
+
+
+class FakeArtifactSession:
+    def __init__(self, *, page_html: str, manifest_text: str = "#EXTM3U\n") -> None:
+        self.page_html = page_html
+        self.manifest_text = manifest_text
+        self.calls: list[dict] = []
+
+    def get(self, url: str, **kwargs: object) -> FakeResponse:
+        self.calls.append({"url": url, **kwargs})
+        if url.endswith(".m3u8"):
+            return FakeResponse(self.manifest_text)
         return FakeResponse(self.page_html)
 
 
@@ -313,6 +327,65 @@ class RecordingMetadataTests(unittest.TestCase):
                 self.db,
                 recording_id=recording_id,
                 session=FakeCaptionSession(_telvue_page_with_tracks("[]")),
+            )
+
+    def test_prepare_pilot_artifacts_writes_source_and_manifest_for_single_pilot(self) -> None:
+        recording_id = self._insert_recording()
+        self._update_recording_status(recording_id, transcript_status="queued")
+        page_html = _telvue_page_with_tracks("[]").replace(
+            '"tracks":',
+            '"duration":7052,'
+            '"file":"https://telvuevod-secure.akamaized.net/vodhls/master.m3u8",'
+            '"tracks":',
+        )
+        session = FakeArtifactSession(
+            page_html=page_html,
+            manifest_text="#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=96000\nlow.m3u8\n",
+        )
+
+        result = prepare_pilot_artifacts(
+            self.db,
+            provider_id="1026491",
+            fetch_media_manifest=True,
+            artifact_root=self.db_path.parent / "artifacts",
+            session=session,
+        )
+
+        self.assertEqual(result.recording_id, recording_id)
+        self.assertEqual(result.provider_id, "1026491")
+        self.assertEqual(result.duration_seconds, 7052)
+        self.assertEqual(result.media_url_host, "telvuevod-secure.akamaized.net")
+        self.assertTrue(result.media_manifest_requested)
+        self.assertEqual(result.media_manifest_line_count, 3)
+        self.assertFalse(result.transcript_content_created)
+        self.assertEqual(len(session.calls), 2)
+        self.assertEqual(
+            session.calls[0]["url"],
+            "https://videoplayer.telvue.com/player/test/media/1026491",
+        )
+        self.assertEqual(
+            session.calls[1]["url"],
+            "https://telvuevod-secure.akamaized.net/vodhls/master.m3u8",
+        )
+
+        source_json = Path(result.source_json_path)
+        manifest_path = Path(result.media_manifest_path or "")
+        self.assertTrue(source_json.exists())
+        self.assertTrue(manifest_path.exists())
+        self.assertTrue(Path(result.segments_dir).is_dir())
+        self.assertIn('"media_segments_downloaded": false', source_json.read_text())
+        self.assertIn("#EXTM3U", manifest_path.read_text())
+
+    def test_prepare_pilot_artifacts_rejects_non_pilot_provider_id(self) -> None:
+        recording_id = self._insert_recording(provider_id="1031533")
+        self._update_recording_status(recording_id, transcript_status="queued")
+
+        with self.assertRaisesRegex(ValueError, "limited to provider_id 1026491"):
+            prepare_pilot_artifacts(
+                self.db,
+                provider_id="1031533",
+                artifact_root=self.db_path.parent / "artifacts",
+                session=FakeArtifactSession(page_html=_telvue_page_with_tracks("[]")),
             )
 
 

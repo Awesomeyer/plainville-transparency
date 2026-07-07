@@ -105,6 +105,11 @@ EXPECTED_COMMANDS = [
         "Read-only audio-pilot plan for one queued recording; does not request media.",
     ),
     (
+        "recording pilot artifacts",
+        "uv run python -m pipeline.recordings prepare-pilot-artifacts --provider-id 1026491",
+        "Manual local artifact prep for the one approved pilot; unpublished and not scheduled.",
+    ),
+    (
         "local site",
         "uv run uvicorn api.main:app --reload",
         "Existing command.",

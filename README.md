@@ -30,7 +30,7 @@ pipeline/
   kingphilip_scraper.py   King Philip Regional School Committee (WordPress)
   kp_videos.py            King Philip meeting video discovery (Wrentham Cable 8/Dacast/TelVue)
   northtv_videos.py       Plainville Select Board, Planning Board, and School Committee videos
-  recordings.py           v3.6 recording metadata queue (no media download/transcription)
+  recordings.py           v3.6 recording queue and manual pilot artifacts
   summarize.py            Gemini summarization; summaries auto-approved
   digest.py               Daily once-only digest email + KP Policy Subcommittee alert
 
@@ -179,6 +179,15 @@ or transcribing:
 uv run python -m pipeline.recordings plan-audio --provider-id 1026491 --dry-run
 ```
 
+To prepare local, unpublished Phase 2 pilot artifacts for the single approved KP recording
+without downloading media segments, extracting audio, transcribing, summarizing, emailing,
+or publishing:
+
+```powershell
+uv run python -m pipeline.recordings prepare-pilot-artifacts --provider-id 1026491
+uv run python -m pipeline.recordings prepare-pilot-artifacts --provider-id 1026491 --fetch-media-manifest
+```
+
 ## Daily automation on Windows
 
 For normal use, do not run the individual import/summarize/digest commands by hand.
@@ -233,10 +242,11 @@ discovery run for a body records the existing archive as baseline; later newly d
 videos are eligible for the once-only daily digest. Summaries and videos are marked with
 `digest_sent_at` after a real send so they are not intentionally repeated.
 
-v3.6 recording metadata is separate from digest video discovery. `pipeline.recordings`
-can create and list a manual KP recording queue from existing `meeting_videos` rows, but
-it is not scheduled and does not download media, call transcription services, call Gemini,
-send email, or publish transcript content.
+v3.6 recording work is separate from digest video discovery. `pipeline.recordings` can
+create and list a manual KP recording queue from existing `meeting_videos` rows and can
+prepare local unpublished artifacts for the one approved pilot recording. It is not
+scheduled, does not call transcription services or Gemini, does not send email, and does
+not publish transcript content.
 
 The repo runner writes scheduled-run logs under `logs\scheduled-run-YYYYMMDD-HHMMSS.log`.
 Task Scheduler may point at the external hardened runner instead of `scripts\run_pipeline.ps1`.

@@ -11,6 +11,7 @@ venv/
 dist/
 *.egg-info/
 tmp/
+artifacts/
 .venv-old/
 docs/verification-*.md
 .claude/
