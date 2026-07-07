@@ -110,6 +110,12 @@ EXPECTED_COMMANDS = [
         "Manual local artifact prep for the one approved pilot; unpublished and not scheduled.",
     ),
     (
+        "recording audio slice",
+        "uv run python -m pipeline.recordings extract-audio-slice "
+        "--provider-id 1026491 --start-seconds 0 --duration-seconds 30",
+        "Manual one-slice extraction proof for the approved pilot; no transcription.",
+    ),
+    (
         "local site",
         "uv run uvicorn api.main:app --reload",
         "Existing command.",

@@ -6,13 +6,15 @@ import argparse
 import json
 import logging
 import re
+import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from math import ceil
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
+import imageio_ffmpeg
 import requests
 
 from pipeline.db import (
@@ -30,6 +32,7 @@ SUPPORTED_BODIES = (KP_BODY_SLUG,)
 TELVUE_PROVIDER = "telvue"
 DEFAULT_SEGMENT_SECONDS = 600
 KP_PHASE2_PILOT_PROVIDER_ID = "1026491"
+TELVUE_FFMPEG_HEADERS = "Referer: https://videoplayer.telvue.com/\r\nUser-Agent: Mozilla/5.0\r\n"
 _TELVUE_PLAYLIST_RE = re.compile(
     r"Player\.setupData\['playlist'\]\s*=\s*(?P<playlist>\[[\s\S]*?\]);",
     re.IGNORECASE,
@@ -151,6 +154,46 @@ class PilotArtifactResult:
             "media_manifest_requested": self.media_manifest_requested,
             "media_manifest_path": self.media_manifest_path,
             "media_manifest_line_count": self.media_manifest_line_count,
+            "transcript_content_created": self.transcript_content_created,
+            "dry_run": self.dry_run,
+        }
+
+
+@dataclass(frozen=True)
+class AudioSliceResult:
+    recording_id: int
+    provider: str
+    provider_id: str
+    input_manifest_url: str
+    source_manifest_path: str
+    slice_path: str
+    slice_metadata_path: str
+    start_seconds: int
+    duration_seconds: int
+    ffmpeg_exe: str
+    ffmpeg_version: str
+    full_media_downloaded: bool = False
+    full_audio_extracted: bool = False
+    transcription_performed: bool = False
+    transcript_content_created: bool = False
+    dry_run: bool = False
+
+    def to_row(self) -> dict:
+        return {
+            "recording_id": self.recording_id,
+            "provider": self.provider,
+            "provider_id": self.provider_id,
+            "input_manifest_url": self.input_manifest_url,
+            "source_manifest_path": self.source_manifest_path,
+            "slice_path": self.slice_path,
+            "slice_metadata_path": self.slice_metadata_path,
+            "start_seconds": self.start_seconds,
+            "duration_seconds": self.duration_seconds,
+            "ffmpeg_exe": self.ffmpeg_exe,
+            "ffmpeg_version": self.ffmpeg_version,
+            "full_media_downloaded": self.full_media_downloaded,
+            "full_audio_extracted": self.full_audio_extracted,
+            "transcription_performed": self.transcription_performed,
             "transcript_content_created": self.transcript_content_created,
             "dry_run": self.dry_run,
         }
@@ -339,6 +382,49 @@ def _optional_positive_int(value: object) -> int | None:
     except (TypeError, ValueError):
         return None
     return parsed if parsed > 0 else None
+
+
+def _format_seconds_for_path(seconds: int) -> str:
+    return f"{seconds:04d}"
+
+
+def _ffmpeg_version_line(ffmpeg_exe: str) -> str:
+    result = subprocess.run(
+        [ffmpeg_exe, "-version"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.splitlines()[0] if result.stdout else "ffmpeg version unknown"
+
+
+def _select_lowest_bandwidth_variant(master_manifest_text: str, master_manifest_url: str) -> str:
+    best_bandwidth: int | None = None
+    best_uri: str | None = None
+    pending_bandwidth: int | None = None
+
+    for raw_line in master_manifest_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("#EXT-X-I-FRAME-STREAM-INF"):
+            continue
+        if line.startswith("#EXT-X-STREAM-INF"):
+            match = re.search(r"BANDWIDTH=(\d+)", line)
+            pending_bandwidth = int(match.group(1)) if match else None
+            continue
+        if line.startswith("#"):
+            continue
+        if pending_bandwidth is None:
+            continue
+        if best_bandwidth is None or pending_bandwidth < best_bandwidth:
+            best_bandwidth = pending_bandwidth
+            best_uri = line
+        pending_bandwidth = None
+
+    if best_uri is None:
+        raise ValueError("No media variant playlist found in master manifest")
+    return urljoin(master_manifest_url, best_uri)
 
 
 def probe_caption_availability(
@@ -610,6 +696,138 @@ def prepare_pilot_artifacts(
     )
 
 
+def extract_audio_slice(
+    db: DB,
+    *,
+    recording_id: int | None = None,
+    provider_id: str | None = None,
+    start_seconds: int = 0,
+    duration_seconds: int = 30,
+    artifact_root: str | Path = "artifacts",
+    dry_run: bool = False,
+    ffmpeg_exe: str | None = None,
+    runner=subprocess.run,
+) -> AudioSliceResult:
+    """
+    Extract one short local audio slice for the approved provider_id 1026491 pilot.
+
+    This uses the saved HLS master manifest plus the lowest-bandwidth media variant. It
+    does not download the full meeting media, extract full-meeting audio, transcribe,
+    summarize, send email, publish content, update transcript paths, or change scheduler
+    behavior.
+    """
+    if start_seconds < 0:
+        raise ValueError("start_seconds must be non-negative")
+    if duration_seconds <= 0:
+        raise ValueError("duration_seconds must be positive")
+
+    recording = _select_one_recording(db, recording_id=recording_id, provider_id=provider_id)
+    if recording["provider"] != TELVUE_PROVIDER:
+        raise ValueError(f"Unsupported recording provider for audio slice: {recording['provider']}")
+    if recording["provider_id"] != KP_PHASE2_PILOT_PROVIDER_ID:
+        raise ValueError(f"Phase 2C is limited to provider_id {KP_PHASE2_PILOT_PROVIDER_ID}")
+    if recording["transcript_status"] != "queued":
+        raise ValueError("Recording must be queued before extracting an audio slice")
+
+    paths = _artifact_paths_for_recording(recording, artifact_root=artifact_root)
+    source_path = paths["source_json"]
+    master_manifest_path = paths["media_manifest"]
+    if not source_path.exists():
+        raise ValueError(f"Pilot source artifact not found: {source_path}")
+    if not master_manifest_path.exists():
+        raise ValueError(f"Pilot master manifest artifact not found: {master_manifest_path}")
+
+    source_payload = json.loads(source_path.read_text(encoding="utf-8"))
+    master_manifest_url = str(source_payload.get("media_url") or "")
+    if not master_manifest_url:
+        raise ValueError("Pilot source artifact does not include media_url")
+    variant_manifest_url = _select_lowest_bandwidth_variant(
+        master_manifest_path.read_text(encoding="utf-8"),
+        master_manifest_url,
+    )
+
+    ffmpeg_path = ffmpeg_exe or imageio_ffmpeg.get_ffmpeg_exe()
+    version_line = _ffmpeg_version_line(ffmpeg_path)
+    paths["segments_dir"].mkdir(parents=True, exist_ok=True)
+    end_seconds = start_seconds + duration_seconds
+    slice_path = (
+        paths["segments_dir"]
+        / f"{_format_seconds_for_path(start_seconds)}-{_format_seconds_for_path(end_seconds)}.wav"
+    )
+    metadata_path = slice_path.with_suffix(".json")
+
+    command = [
+        ffmpeg_path,
+        "-hide_banner",
+        "-y",
+        "-ss",
+        str(start_seconds),
+        "-t",
+        str(duration_seconds),
+        "-headers",
+        TELVUE_FFMPEG_HEADERS,
+        "-i",
+        variant_manifest_url,
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-acodec",
+        "pcm_s16le",
+        str(slice_path),
+    ]
+
+    if not dry_run:
+        runner(command, check=True, capture_output=True, text=True)
+        metadata = {
+            "generated_at": datetime.now(UTC).isoformat(),
+            "phase": "v3.6-phase-2c-audio-slice",
+            "recording_id": int(recording["id"]),
+            "provider": recording["provider"],
+            "provider_id": recording["provider_id"],
+            "source_manifest_path": str(master_manifest_path),
+            "input_manifest_url": variant_manifest_url,
+            "slice_path": str(slice_path),
+            "start_seconds": start_seconds,
+            "duration_seconds": duration_seconds,
+            "ffmpeg_exe": ffmpeg_path,
+            "ffmpeg_version": version_line,
+            "ffmpeg_headers": "Referer and User-Agent only; required by TelVue/Akamai segments",
+            "full_media_downloaded": False,
+            "full_audio_extracted": False,
+            "transcription_performed": False,
+            "transcript_content_created": False,
+            "summary_content_created": False,
+            "db_transcript_path_updated": False,
+            "db_summary_path_updated": False,
+            "notes": [
+                "Short local extraction plumbing proof only.",
+                "Input is the lowest-bandwidth HLS media variant from the saved master manifest.",
+                (
+                    "No full-meeting media download, full audio extraction, transcription, "
+                    "Gemini, email, scheduler change, or publishing occurred."
+                ),
+            ],
+        }
+        metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+
+    return AudioSliceResult(
+        recording_id=int(recording["id"]),
+        provider=recording["provider"],
+        provider_id=recording["provider_id"],
+        input_manifest_url=variant_manifest_url,
+        source_manifest_path=str(master_manifest_path),
+        slice_path=str(slice_path),
+        slice_metadata_path=str(metadata_path),
+        start_seconds=start_seconds,
+        duration_seconds=duration_seconds,
+        ffmpeg_exe=ffmpeg_path,
+        ffmpeg_version=version_line,
+        dry_run=dry_run,
+    )
+
+
 def print_recordings(recordings: Iterable[dict], *, as_json: bool = False) -> None:
     rows = list(recordings)
     if as_json:
@@ -680,6 +898,20 @@ def print_pilot_artifacts(result: PilotArtifactResult, *, as_json: bool = False)
     print(
         f"#{result.recording_id} {result.provider}/{result.provider_id}: "
         f"artifacts={result.artifact_dir}; {manifest}; transcript content created=no"
+    )
+
+
+def print_audio_slice(result: AudioSliceResult, *, as_json: bool = False) -> None:
+    row = result.to_row()
+    if as_json:
+        print(json.dumps(row, indent=2))
+        return
+
+    action = "would extract" if result.dry_run else "extracted"
+    print(
+        f"#{result.recording_id} {result.provider}/{result.provider_id}: "
+        f"{action} {result.duration_seconds}s slice to {result.slice_path}; "
+        "transcription performed=no"
     )
 
 
@@ -790,6 +1022,39 @@ def main() -> None:
     )
     artifacts_parser.add_argument("--json", action="store_true", help="Emit JSON result.")
 
+    slice_parser = subparsers.add_parser(
+        "extract-audio-slice",
+        help="Extract one short local audio slice for the approved Phase 2C pilot.",
+    )
+    slice_selector = slice_parser.add_mutually_exclusive_group(required=True)
+    slice_selector.add_argument(
+        "--recording-id",
+        type=int,
+        help="meeting_recordings.id to extract; must be provider_id 1026491.",
+    )
+    slice_selector.add_argument(
+        "--provider-id",
+        help="Provider media id to extract; Phase 2C is limited to 1026491.",
+    )
+    slice_parser.add_argument(
+        "--start-seconds",
+        type=int,
+        default=0,
+        help="Slice start offset in seconds.",
+    )
+    slice_parser.add_argument(
+        "--duration-seconds",
+        type=int,
+        default=30,
+        help="Slice duration in seconds.",
+    )
+    slice_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Report the slice plan without running ffmpeg.",
+    )
+    slice_parser.add_argument("--json", action="store_true", help="Emit JSON result.")
+
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -840,6 +1105,16 @@ def main() -> None:
                 dry_run=args.dry_run,
             )
             print_pilot_artifacts(result, as_json=args.json)
+        elif args.command == "extract-audio-slice":
+            result = extract_audio_slice(
+                db,
+                recording_id=args.recording_id,
+                provider_id=args.provider_id,
+                start_seconds=args.start_seconds,
+                duration_seconds=args.duration_seconds,
+                dry_run=args.dry_run,
+            )
+            print_audio_slice(result, as_json=args.json)
     finally:
         db.close()
 

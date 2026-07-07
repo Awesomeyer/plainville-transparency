@@ -12,6 +12,7 @@ from pipeline.db import (
 from pipeline.recordings import (
     KP_BODY_SLUG,
     discover_recording_metadata,
+    extract_audio_slice,
     plan_audio_pilot,
     prepare_pilot_artifacts,
     probe_caption_availability,
@@ -48,6 +49,21 @@ class FakeArtifactSession:
         if url.endswith(".m3u8"):
             return FakeResponse(self.manifest_text)
         return FakeResponse(self.page_html)
+
+
+class FakeCompletedProcess:
+    stdout = ""
+    stderr = ""
+
+
+class FakeFfmpegRunner:
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    def __call__(self, command: list[str], **kwargs: object) -> FakeCompletedProcess:
+        self.calls.append(command)
+        Path(command[-1]).write_bytes(b"RIFFfake-wave")
+        return FakeCompletedProcess()
 
 
 def _telvue_page_with_tracks(tracks_json: str) -> str:
@@ -386,6 +402,84 @@ class RecordingMetadataTests(unittest.TestCase):
                 provider_id="1031533",
                 artifact_root=self.db_path.parent / "artifacts",
                 session=FakeArtifactSession(page_html=_telvue_page_with_tracks("[]")),
+            )
+
+    def test_extract_audio_slice_uses_lowest_variant_and_writes_metadata(self) -> None:
+        recording_id = self._insert_recording()
+        self._update_recording_status(recording_id, transcript_status="queued")
+        artifact_root = self.db_path.parent / "artifacts"
+        artifact_dir = artifact_root / "recordings" / "king-philip-school-committee" / "2026-06-02"
+        artifact_dir.mkdir(parents=True)
+        (artifact_dir / "segments").mkdir()
+        (artifact_dir / "source.json").write_text(
+            """
+            {
+              "recording_id": 1,
+              "provider_id": "1026491",
+              "media_url": "https://example.test/path/master.m3u8"
+            }
+            """,
+            encoding="utf-8",
+        )
+        (artifact_dir / "media.master.m3u8").write_text(
+            "#EXTM3U\n"
+            "#EXT-X-STREAM-INF:BANDWIDTH=3640024,RESOLUTION=1920x1080\n"
+            "high.m3u8\n"
+            "#EXT-X-STREAM-INF:BANDWIDTH=339937,RESOLUTION=416x234\n"
+            "low.m3u8\n",
+            encoding="utf-8",
+        )
+        runner = FakeFfmpegRunner()
+
+        result = extract_audio_slice(
+            self.db,
+            provider_id="1026491",
+            start_seconds=0,
+            duration_seconds=30,
+            artifact_root=artifact_root,
+            runner=runner,
+        )
+
+        self.assertEqual(result.recording_id, recording_id)
+        self.assertEqual(result.provider_id, "1026491")
+        self.assertEqual(result.input_manifest_url, "https://example.test/path/low.m3u8")
+        self.assertEqual(len(runner.calls), 1)
+        self.assertIn("-t", runner.calls[0])
+        self.assertIn("30", runner.calls[0])
+        self.assertIn("-headers", runner.calls[0])
+        self.assertTrue(
+            any("Referer: https://videoplayer.telvue.com/" in arg for arg in runner.calls[0])
+        )
+        self.assertIn("https://example.test/path/low.m3u8", runner.calls[0])
+        self.assertTrue(Path(result.slice_path).exists())
+        metadata = Path(result.slice_metadata_path).read_text(encoding="utf-8")
+        self.assertIn('"full_media_downloaded": false', metadata)
+        self.assertIn('"full_audio_extracted": false', metadata)
+        self.assertIn('"transcription_performed": false', metadata)
+        self.assertIn('"transcript_content_created": false', metadata)
+
+        stored = self.db.fetchone(
+            """
+            SELECT transcript_status, transcript_path, summary_path
+            FROM meeting_recordings
+            WHERE id = ?
+            """,
+            (recording_id,),
+        )
+        self.assertEqual(stored["transcript_status"], "queued")
+        self.assertIsNone(stored["transcript_path"])
+        self.assertIsNone(stored["summary_path"])
+
+    def test_extract_audio_slice_rejects_non_pilot_provider_id(self) -> None:
+        recording_id = self._insert_recording(provider_id="1031533")
+        self._update_recording_status(recording_id, transcript_status="queued")
+
+        with self.assertRaisesRegex(ValueError, "limited to provider_id 1026491"):
+            extract_audio_slice(
+                self.db,
+                provider_id="1031533",
+                artifact_root=self.db_path.parent / "artifacts",
+                runner=FakeFfmpegRunner(),
             )
 
 

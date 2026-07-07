@@ -188,6 +188,14 @@ uv run python -m pipeline.recordings prepare-pilot-artifacts --provider-id 10264
 uv run python -m pipeline.recordings prepare-pilot-artifacts --provider-id 1026491 --fetch-media-manifest
 ```
 
+To prove local extraction plumbing for only one short audio slice from the approved pilot
+recording, without full-meeting media download, full audio extraction, transcription,
+summarization, emailing, or publishing:
+
+```powershell
+uv run python -m pipeline.recordings extract-audio-slice --provider-id 1026491 --start-seconds 0 --duration-seconds 30
+```
+
 ## Daily automation on Windows
 
 For normal use, do not run the individual import/summarize/digest commands by hand.
