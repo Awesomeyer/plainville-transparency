@@ -248,6 +248,10 @@ prepare local unpublished artifacts for the one approved pilot recording. It is 
 scheduled, does not call transcription services or Gemini, does not send email, and does
 not publish transcript content.
 
+For future local audio extraction readiness, the project pins `imageio-ffmpeg` so a bundled
+ffmpeg binary is available without relying on a system PATH install. No local transcription
+backend is configured yet.
+
 The repo runner writes scheduled-run logs under `logs\scheduled-run-YYYYMMDD-HHMMSS.log`.
 Task Scheduler may point at the external hardened runner instead of `scripts\run_pipeline.ps1`.
 Check the task action before assuming which wrapper is active.
