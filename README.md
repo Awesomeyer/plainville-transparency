@@ -158,6 +158,13 @@ uv run python -m pipeline.recordings discover --dry-run
 uv run python -m pipeline.recordings queue
 ```
 
+To inspect caption availability for one selected queued recording without downloading
+media or transcribing audio:
+
+```powershell
+uv run python -m pipeline.recordings inspect-captions --provider-id 1026491
+```
+
 ## Daily automation on Windows
 
 For normal use, do not run the individual import/summarize/digest commands by hand.

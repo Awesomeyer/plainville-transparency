@@ -90,6 +90,11 @@ EXPECTED_COMMANDS = [
         "Metadata-only v3.6 queue; does not download media, transcribe, summarize, or email.",
     ),
     (
+        "recording caption probe",
+        "uv run python -m pipeline.recordings inspect-captions --provider-id 1026491",
+        "One-recording metadata-only v3.6 probe; inspects provider page tracks.",
+    ),
+    (
         "local site",
         "uv run uvicorn api.main:app --reload",
         "Existing command.",

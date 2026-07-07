@@ -4,8 +4,48 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pipeline.db import DB, insert_or_update_meeting_video
-from pipeline.recordings import KP_BODY_SLUG, discover_recording_metadata
+from pipeline.db import (
+    DB,
+    insert_or_update_meeting_recording,
+    insert_or_update_meeting_video,
+)
+from pipeline.recordings import (
+    KP_BODY_SLUG,
+    discover_recording_metadata,
+    probe_caption_availability,
+)
+
+
+class FakeResponse:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def raise_for_status(self) -> None:
+        return None
+
+
+class FakeCaptionSession:
+    def __init__(self, page_html: str) -> None:
+        self.page_html = page_html
+        self.calls: list[dict] = []
+
+    def get(self, url: str, **kwargs: object) -> FakeResponse:
+        self.calls.append({"url": url, **kwargs})
+        return FakeResponse(self.page_html)
+
+
+def _telvue_page_with_tracks(tracks_json: str) -> str:
+    return (
+        "<html><script>"
+        "Player.setupData['playlist'] = ["
+        '{"title":"KP School Committee Meeting - June 2nd, 2026",'
+        '"file":"https://telvuevod-secure.akamaized.net/vodhls/master.m3u8",'
+        '"mediaid":"medium/1026491",'
+        f'"tracks":{tracks_json}'
+        "}"
+        "];"
+        "</script></html>"
+    )
 
 
 class RecordingMetadataTests(unittest.TestCase):
@@ -32,6 +72,19 @@ class RecordingMetadataTests(unittest.TestCase):
                 "thumbnail_url": f"https://example.test/{provider_id}.jpg",
             },
             baseline_seen=baseline_seen,
+        )
+
+    def _insert_recording(self, *, provider_id: str = "1026491") -> int:
+        return insert_or_update_meeting_recording(
+            self.db,
+            {
+                "body_slug": KP_BODY_SLUG,
+                "meeting_date": "2026-06-02",
+                "title": "KP School Committee Meeting - June 2nd, 2026",
+                "provider": "telvue",
+                "provider_id": provider_id,
+                "page_url": f"https://videoplayer.telvue.com/player/test/media/{provider_id}",
+            },
         )
 
     def test_discover_recording_metadata_defaults_to_nonbaseline_videos(self) -> None:
@@ -74,6 +127,80 @@ class RecordingMetadataTests(unittest.TestCase):
             self.db.fetchone("SELECT COUNT(*) AS count FROM meeting_recordings"),
             {"count": 1},
         )
+
+    def test_probe_caption_availability_marks_caption_found_for_telvue_tracks(self) -> None:
+        recording_id = self._insert_recording()
+        session = FakeCaptionSession(
+            _telvue_page_with_tracks(
+                '[{"kind":"captions","label":"English","file":"https://example.test/captions.vtt"}]'
+            )
+        )
+
+        result = probe_caption_availability(
+            self.db,
+            provider_id="1026491",
+            session=session,
+        )
+
+        self.assertTrue(result.caption_found)
+        self.assertEqual(result.track_count, 1)
+        self.assertEqual(result.transcript_status, "caption_found")
+        self.assertEqual(
+            session.calls[0]["url"],
+            "https://videoplayer.telvue.com/player/test/media/1026491",
+        )
+
+        stored = self.db.fetchone(
+            "SELECT transcript_status, error_summary FROM meeting_recordings WHERE id = ?",
+            (recording_id,),
+        )
+        self.assertEqual(stored["transcript_status"], "caption_found")
+        self.assertIn("advertised caption track", stored["error_summary"])
+
+    def test_probe_caption_availability_preserves_status_when_no_tracks_exist(self) -> None:
+        recording_id = self._insert_recording()
+
+        result = probe_caption_availability(
+            self.db,
+            recording_id=recording_id,
+            session=FakeCaptionSession(_telvue_page_with_tracks("[]")),
+        )
+
+        self.assertFalse(result.caption_found)
+        self.assertEqual(result.track_count, 0)
+        self.assertEqual(result.transcript_status, "not_started")
+
+        stored = self.db.fetchone(
+            "SELECT transcript_status, error_summary FROM meeting_recordings WHERE id = ?",
+            (recording_id,),
+        )
+        self.assertEqual(stored["transcript_status"], "not_started")
+        self.assertEqual(
+            stored["error_summary"],
+            "Caption probe found no advertised caption tracks in provider metadata.",
+        )
+
+    def test_probe_caption_availability_dry_run_does_not_update_queue_row(self) -> None:
+        recording_id = self._insert_recording()
+
+        result = probe_caption_availability(
+            self.db,
+            recording_id=recording_id,
+            dry_run=True,
+            session=FakeCaptionSession(
+                _telvue_page_with_tracks(
+                    '[{"kind":"subtitles","label":"English","file":"https://example.test/subs.vtt"}]'
+                )
+            ),
+        )
+
+        self.assertTrue(result.caption_found)
+        stored = self.db.fetchone(
+            "SELECT transcript_status, error_summary FROM meeting_recordings WHERE id = ?",
+            (recording_id,),
+        )
+        self.assertEqual(stored["transcript_status"], "not_started")
+        self.assertIsNone(stored["error_summary"])
 
 
 if __name__ == "__main__":

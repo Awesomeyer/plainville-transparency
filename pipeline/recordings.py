@@ -5,14 +5,55 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 
-from pipeline.db import DB, get_db, insert_or_update_meeting_recording, list_recording_queue
+import requests
+
+from pipeline.db import (
+    DB,
+    get_db,
+    insert_or_update_meeting_recording,
+    list_recording_queue,
+    update_meeting_recording_status,
+)
 
 logger = logging.getLogger(__name__)
 
 KP_BODY_SLUG = "King Philip School Committee"
 SUPPORTED_BODIES = (KP_BODY_SLUG,)
+TELVUE_PROVIDER = "telvue"
+_TELVUE_PLAYLIST_RE = re.compile(
+    r"Player\.setupData\['playlist'\]\s*=\s*(?P<playlist>\[[\s\S]*?\]);",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class CaptionProbeResult:
+    recording_id: int
+    provider: str
+    provider_id: str
+    page_url: str
+    caption_found: bool
+    track_count: int
+    caption_tracks: tuple[dict, ...]
+    transcript_status: str
+    error_summary: str | None = None
+
+    def to_row(self) -> dict:
+        return {
+            "recording_id": self.recording_id,
+            "provider": self.provider,
+            "provider_id": self.provider_id,
+            "page_url": self.page_url,
+            "caption_found": self.caption_found,
+            "track_count": self.track_count,
+            "caption_tracks": list(self.caption_tracks),
+            "transcript_status": self.transcript_status,
+            "error_summary": self.error_summary,
+        }
 
 
 def _meeting_video_to_recording_row(video: dict) -> dict:
@@ -100,6 +141,138 @@ def discover_recording_metadata(
     return recordings
 
 
+def _select_one_recording(
+    db: DB,
+    *,
+    recording_id: int | None = None,
+    provider_id: str | None = None,
+) -> dict:
+    if (recording_id is None) == (provider_id is None):
+        raise ValueError("Specify exactly one of recording_id or provider_id")
+
+    if recording_id is not None:
+        row = db.fetchone("SELECT * FROM meeting_recordings WHERE id = ?", (recording_id,))
+    else:
+        row = db.fetchone(
+            "SELECT * FROM meeting_recordings WHERE provider_id = ?",
+            (provider_id,),
+        )
+    if not row:
+        raise ValueError("Recording metadata row not found")
+    return row
+
+
+def _extract_telvue_playlist_item(page_html: str) -> dict:
+    match = _TELVUE_PLAYLIST_RE.search(page_html)
+    if not match:
+        return {}
+    try:
+        playlist = json.loads(match.group("playlist"))
+    except json.JSONDecodeError:
+        logger.warning("Could not parse TelVue playlist metadata")
+        return {}
+    if not isinstance(playlist, list) or not playlist:
+        return {}
+    item = playlist[0]
+    return item if isinstance(item, dict) else {}
+
+
+def _telvue_caption_tracks(playlist_item: dict) -> tuple[dict, ...]:
+    tracks = playlist_item.get("tracks")
+    if not isinstance(tracks, list):
+        return ()
+
+    caption_tracks: list[dict] = []
+    for track in tracks:
+        if not isinstance(track, dict):
+            continue
+        kind = str(track.get("kind") or "").lower()
+        label = str(track.get("label") or track.get("name") or "").lower()
+        file_url = str(track.get("file") or track.get("src") or "")
+        if kind in {"captions", "subtitles"} or "caption" in label or "subtitle" in label:
+            caption_tracks.append(
+                {
+                    key: value
+                    for key, value in {
+                        "kind": track.get("kind"),
+                        "label": track.get("label") or track.get("name"),
+                        "file": file_url or None,
+                    }.items()
+                    if value
+                }
+            )
+    return tuple(caption_tracks)
+
+
+def probe_caption_availability(
+    db: DB,
+    *,
+    recording_id: int | None = None,
+    provider_id: str | None = None,
+    dry_run: bool = False,
+    timeout: int = 30,
+    session: requests.Session | None = None,
+) -> CaptionProbeResult:
+    """
+    Inspect one recording page for advertised caption tracks.
+
+    This fetches only the provider page metadata. It does not request media playlists,
+    download media, transcribe audio, summarize, send email, or publish content.
+    """
+    recording = _select_one_recording(db, recording_id=recording_id, provider_id=provider_id)
+    if recording["provider"] != TELVUE_PROVIDER:
+        raise ValueError(
+            f"Unsupported recording provider for caption probe: {recording['provider']}"
+        )
+
+    client = session or requests.Session()
+    response = client.get(recording["page_url"], timeout=timeout)
+    response.raise_for_status()
+
+    playlist_item = _extract_telvue_playlist_item(response.text)
+    if not playlist_item:
+        result = CaptionProbeResult(
+            recording_id=int(recording["id"]),
+            provider=recording["provider"],
+            provider_id=recording["provider_id"],
+            page_url=recording["page_url"],
+            caption_found=False,
+            track_count=0,
+            caption_tracks=(),
+            transcript_status="failed",
+            error_summary="Caption probe failed: TelVue playlist metadata was not found.",
+        )
+    else:
+        raw_tracks = playlist_item.get("tracks")
+        track_count = len(raw_tracks) if isinstance(raw_tracks, list) else 0
+        caption_tracks = _telvue_caption_tracks(playlist_item)
+        caption_found = bool(caption_tracks)
+        result = CaptionProbeResult(
+            recording_id=int(recording["id"]),
+            provider=recording["provider"],
+            provider_id=recording["provider_id"],
+            page_url=recording["page_url"],
+            caption_found=caption_found,
+            track_count=track_count,
+            caption_tracks=caption_tracks,
+            transcript_status="caption_found" if caption_found else recording["transcript_status"],
+            error_summary=(
+                f"Caption probe found {len(caption_tracks)} advertised caption track(s)."
+                if caption_found
+                else "Caption probe found no advertised caption tracks in provider metadata."
+            ),
+        )
+
+    if not dry_run:
+        update_meeting_recording_status(
+            db,
+            result.recording_id,
+            transcript_status=result.transcript_status,
+            error_summary=result.error_summary,
+        )
+    return result
+
+
 def print_recordings(recordings: Iterable[dict], *, as_json: bool = False) -> None:
     rows = list(recordings)
     if as_json:
@@ -114,6 +287,19 @@ def print_recordings(recordings: Iterable[dict], *, as_json: bool = False) -> No
         provider = row.get("provider") or row.get("video_provider")
         status = row.get("transcript_status", "not_started")
         print(f"#{row.get('id', 'new')} {date} | {provider} | {status} | {row['title']}")
+
+
+def print_caption_probe(result: CaptionProbeResult, *, as_json: bool = False) -> None:
+    row = result.to_row()
+    if as_json:
+        print(json.dumps(row, indent=2))
+        return
+
+    status = "captions found" if result.caption_found else "no captions advertised"
+    print(
+        f"#{result.recording_id} {result.provider}/{result.provider_id}: "
+        f"{status} ({result.track_count} track(s)); status={result.transcript_status}"
+    )
 
 
 def main() -> None:
@@ -149,6 +335,20 @@ def main() -> None:
     queue_parser.add_argument("--limit", type=int, help="Limit queued rows.")
     queue_parser.add_argument("--json", action="store_true", help="Emit JSON rows.")
 
+    captions_parser = subparsers.add_parser(
+        "inspect-captions",
+        help="Inspect one recording page for advertised caption tracks only.",
+    )
+    selector = captions_parser.add_mutually_exclusive_group(required=True)
+    selector.add_argument("--recording-id", type=int, help="meeting_recordings.id to inspect.")
+    selector.add_argument("--provider-id", help="Provider media id to inspect.")
+    captions_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print caption metadata without updating the queue row.",
+    )
+    captions_parser.add_argument("--json", action="store_true", help="Emit JSON result.")
+
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -166,6 +366,14 @@ def main() -> None:
         elif args.command == "queue":
             recordings = list_recording_queue(db, body_slug=args.body, limit=args.limit)
             print_recordings(recordings, as_json=args.json)
+        elif args.command == "inspect-captions":
+            result = probe_caption_availability(
+                db,
+                recording_id=args.recording_id,
+                provider_id=args.provider_id,
+                dry_run=args.dry_run,
+            )
+            print_caption_probe(result, as_json=args.json)
     finally:
         db.close()
 

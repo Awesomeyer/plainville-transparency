@@ -471,3 +471,24 @@ def list_recording_queue(
         """,
         tuple(params),
     )
+
+
+def update_meeting_recording_status(
+    db: DB,
+    recording_id: int,
+    *,
+    transcript_status: str,
+    error_summary: str | None = None,
+) -> None:
+    """Update one recording queue status without touching transcript artifacts."""
+    db.execute(
+        """
+        UPDATE meeting_recordings
+        SET transcript_status = ?,
+            error_summary = ?,
+            last_seen_at = datetime('now')
+        WHERE id = ?
+        """,
+        (transcript_status, error_summary, recording_id),
+    )
+    db.commit()
