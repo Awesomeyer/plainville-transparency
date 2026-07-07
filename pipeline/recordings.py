@@ -8,6 +8,9 @@ import logging
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from math import ceil
+from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
 
@@ -24,6 +27,7 @@ logger = logging.getLogger(__name__)
 KP_BODY_SLUG = "King Philip School Committee"
 SUPPORTED_BODIES = (KP_BODY_SLUG,)
 TELVUE_PROVIDER = "telvue"
+DEFAULT_SEGMENT_SECONDS = 600
 _TELVUE_PLAYLIST_RE = re.compile(
     r"Player\.setupData\['playlist'\]\s*=\s*(?P<playlist>\[[\s\S]*?\]);",
     re.IGNORECASE,
@@ -76,6 +80,40 @@ class PilotSelectionResult:
             "previous_status": self.previous_status,
             "transcript_status": self.transcript_status,
             "error_summary": self.error_summary,
+            "dry_run": self.dry_run,
+        }
+
+
+@dataclass(frozen=True)
+class AudioPlanResult:
+    recording_id: int
+    provider: str
+    provider_id: str
+    page_url: str
+    transcript_status: str
+    artifact_dir: str
+    segment_seconds: int
+    duration_seconds: int | None
+    estimated_segment_count: int | None
+    media_url_advertised: bool
+    media_url_host: str | None
+    media_url_requested: bool = False
+    dry_run: bool = True
+
+    def to_row(self) -> dict:
+        return {
+            "recording_id": self.recording_id,
+            "provider": self.provider,
+            "provider_id": self.provider_id,
+            "page_url": self.page_url,
+            "transcript_status": self.transcript_status,
+            "artifact_dir": self.artifact_dir,
+            "segment_seconds": self.segment_seconds,
+            "duration_seconds": self.duration_seconds,
+            "estimated_segment_count": self.estimated_segment_count,
+            "media_url_advertised": self.media_url_advertised,
+            "media_url_host": self.media_url_host,
+            "media_url_requested": self.media_url_requested,
             "dry_run": self.dry_run,
         }
 
@@ -228,6 +266,25 @@ def _telvue_caption_tracks(playlist_item: dict) -> tuple[dict, ...]:
     return tuple(caption_tracks)
 
 
+def _slugify_path_part(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return slug or "unknown"
+
+
+def _artifact_dir_for_recording(recording: dict) -> str:
+    body_slug = _slugify_path_part(str(recording["body_slug"]))
+    meeting_date = recording.get("meeting_date") or "date-unknown"
+    return str(Path("artifacts") / "recordings" / body_slug / str(meeting_date))
+
+
+def _optional_positive_int(value: object) -> int | None:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed > 0 else None
+
+
 def probe_caption_availability(
     db: DB,
     *,
@@ -339,6 +396,60 @@ def select_recording_pilot(
     return result
 
 
+def plan_audio_pilot(
+    db: DB,
+    *,
+    recording_id: int | None = None,
+    provider_id: str | None = None,
+    segment_seconds: int = DEFAULT_SEGMENT_SECONDS,
+    timeout: int = 30,
+    session: requests.Session | None = None,
+) -> AudioPlanResult:
+    """
+    Plan audio-pilot metadata for one selected recording without media access.
+
+    This fetches only the provider page metadata. It does not request media playlists,
+    download media, extract audio, transcribe, summarize, send email, or publish content.
+    """
+    if segment_seconds <= 0:
+        raise ValueError("segment_seconds must be positive")
+
+    recording = _select_one_recording(db, recording_id=recording_id, provider_id=provider_id)
+    if recording["provider"] != TELVUE_PROVIDER:
+        raise ValueError(f"Unsupported recording provider for audio plan: {recording['provider']}")
+    if recording["transcript_status"] != "queued":
+        raise ValueError("Recording must be queued before planning audio pilot work")
+
+    client = session or requests.Session()
+    response = client.get(recording["page_url"], timeout=timeout)
+    response.raise_for_status()
+
+    playlist_item = _extract_telvue_playlist_item(response.text)
+    if not playlist_item:
+        raise ValueError("TelVue playlist metadata was not found")
+
+    duration_seconds = _optional_positive_int(playlist_item.get("duration"))
+    media_url = str(playlist_item.get("file") or "")
+    media_url_host = urlparse(media_url).netloc or None
+    estimated_segment_count = (
+        ceil(duration_seconds / segment_seconds) if duration_seconds is not None else None
+    )
+
+    return AudioPlanResult(
+        recording_id=int(recording["id"]),
+        provider=recording["provider"],
+        provider_id=recording["provider_id"],
+        page_url=recording["page_url"],
+        transcript_status=recording["transcript_status"],
+        artifact_dir=_artifact_dir_for_recording(recording),
+        segment_seconds=segment_seconds,
+        duration_seconds=duration_seconds,
+        estimated_segment_count=estimated_segment_count,
+        media_url_advertised=bool(media_url),
+        media_url_host=media_url_host,
+    )
+
+
 def print_recordings(recordings: Iterable[dict], *, as_json: bool = False) -> None:
     rows = list(recordings)
     if as_json:
@@ -378,6 +489,20 @@ def print_pilot_selection(result: PilotSelectionResult, *, as_json: bool = False
     print(
         f"#{result.recording_id} {result.provider}/{result.provider_id}: "
         f"{action} for pilot; status={result.transcript_status}"
+    )
+
+
+def print_audio_plan(result: AudioPlanResult, *, as_json: bool = False) -> None:
+    row = result.to_row()
+    if as_json:
+        print(json.dumps(row, indent=2))
+        return
+
+    media = "media URL advertised" if result.media_url_advertised else "no media URL advertised"
+    print(
+        f"#{result.recording_id} {result.provider}/{result.provider_id}: "
+        f"{media}; artifacts={result.artifact_dir}; "
+        f"segment={result.segment_seconds}s; segments={result.estimated_segment_count}"
     )
 
 
@@ -442,6 +567,26 @@ def main() -> None:
     )
     pilot_parser.add_argument("--json", action="store_true", help="Emit JSON result.")
 
+    audio_parser = subparsers.add_parser(
+        "plan-audio",
+        help="Plan one selected recording's audio pilot without requesting media.",
+    )
+    audio_selector = audio_parser.add_mutually_exclusive_group(required=True)
+    audio_selector.add_argument("--recording-id", type=int, help="meeting_recordings.id to plan.")
+    audio_selector.add_argument("--provider-id", help="Provider media id to plan.")
+    audio_parser.add_argument(
+        "--segment-seconds",
+        type=int,
+        default=DEFAULT_SEGMENT_SECONDS,
+        help="Proposed segment size for a future audio extraction pilot.",
+    )
+    audio_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Accepted for clarity; this command is always read-only.",
+    )
+    audio_parser.add_argument("--json", action="store_true", help="Emit JSON result.")
+
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -475,6 +620,14 @@ def main() -> None:
                 dry_run=args.dry_run,
             )
             print_pilot_selection(result, as_json=args.json)
+        elif args.command == "plan-audio":
+            result = plan_audio_pilot(
+                db,
+                recording_id=args.recording_id,
+                provider_id=args.provider_id,
+                segment_seconds=args.segment_seconds,
+            )
+            print_audio_plan(result, as_json=args.json)
     finally:
         db.close()
 

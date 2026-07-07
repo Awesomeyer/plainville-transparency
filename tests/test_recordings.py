@@ -12,6 +12,7 @@ from pipeline.db import (
 from pipeline.recordings import (
     KP_BODY_SLUG,
     discover_recording_metadata,
+    plan_audio_pilot,
     probe_caption_availability,
     select_recording_pilot,
 )
@@ -269,6 +270,50 @@ class RecordingMetadataTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "Cannot select skipped"):
             select_recording_pilot(self.db, recording_id=recording_id)
+
+    def test_plan_audio_pilot_reports_metadata_without_requesting_media_url(self) -> None:
+        recording_id = self._insert_recording()
+        self._update_recording_status(recording_id, transcript_status="queued")
+        session = FakeCaptionSession(
+            _telvue_page_with_tracks(
+                '[{"kind":"captions","label":"English","file":"https://example.test/subs.vtt"}]'
+            ).replace(
+                '"tracks":',
+                '"duration":7052,'
+                '"file":"https://telvuevod-secure.akamaized.net/vodhls/master.m3u8",'
+                '"tracks":',
+            )
+        )
+
+        result = plan_audio_pilot(self.db, provider_id="1026491", session=session)
+
+        self.assertEqual(result.recording_id, recording_id)
+        self.assertEqual(result.transcript_status, "queued")
+        self.assertEqual(result.segment_seconds, 600)
+        self.assertEqual(result.duration_seconds, 7052)
+        self.assertEqual(result.estimated_segment_count, 12)
+        self.assertTrue(result.media_url_advertised)
+        self.assertEqual(result.media_url_host, "telvuevod-secure.akamaized.net")
+        self.assertFalse(result.media_url_requested)
+        self.assertEqual(len(session.calls), 1)
+        self.assertEqual(
+            session.calls[0]["url"],
+            "https://videoplayer.telvue.com/player/test/media/1026491",
+        )
+        self.assertEqual(
+            Path(result.artifact_dir).parts,
+            ("artifacts", "recordings", "king-philip-school-committee", "2026-06-02"),
+        )
+
+    def test_plan_audio_pilot_requires_selected_queued_recording(self) -> None:
+        recording_id = self._insert_recording()
+
+        with self.assertRaisesRegex(ValueError, "must be queued"):
+            plan_audio_pilot(
+                self.db,
+                recording_id=recording_id,
+                session=FakeCaptionSession(_telvue_page_with_tracks("[]")),
+            )
 
 
 if __name__ == "__main__":

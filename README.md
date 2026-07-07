@@ -172,6 +172,13 @@ downloading media or transcribing audio:
 uv run python -m pipeline.recordings select-pilot --provider-id 1026491
 ```
 
+To plan the selected recording's future audio pilot without requesting media, downloading,
+or transcribing:
+
+```powershell
+uv run python -m pipeline.recordings plan-audio --provider-id 1026491 --dry-run
+```
+
 ## Daily automation on Windows
 
 For normal use, do not run the individual import/summarize/digest commands by hand.

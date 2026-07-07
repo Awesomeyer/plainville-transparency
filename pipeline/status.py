@@ -100,6 +100,11 @@ EXPECTED_COMMANDS = [
         "One-recording metadata marker for future pilot work; no media access.",
     ),
     (
+        "recording audio plan",
+        "uv run python -m pipeline.recordings plan-audio --provider-id 1026491 --dry-run",
+        "Read-only audio-pilot plan for one queued recording; does not request media.",
+    ),
+    (
         "local site",
         "uv run uvicorn api.main:app --reload",
         "Existing command.",
