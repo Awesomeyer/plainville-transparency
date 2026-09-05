@@ -19,6 +19,9 @@ in the sole user's private digest. Generation failure must not block the ordinar
 link. Historical backfill, full-meeting transcription, non-KP processing, and public-site
 publication remain outside the approved boundary.
 
+The private digest renders only recording provenance (body, meeting date, title, source)
+and a table containing timestamp, agenda label, notes, and confidence in notes.
+
 Always run this before making changes:
 
 ```powershell

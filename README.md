@@ -273,9 +273,13 @@ the digest still sends the ordinary video link. This path does not backfill hist
 videos, process non-KP bodies, transcribe full meetings, call Gemini or a paid transcription
 API, or publish Early Reads on the public site.
 
+The Early Read email section contains only recording provenance (body, meeting date, title,
+and source) followed by a table with timestamp, agenda label, notes, and confidence in notes.
+
 For local pilot work, the project pins `imageio-ffmpeg` and `faster-whisper`; the bundled
-ffmpeg binary does not rely on a system PATH install. Transcription remains a manual,
-approval-gated operation and is not connected to the scheduler, digest, email, or public site.
+ffmpeg binary does not rely on a system PATH install. Full-meeting and non-KP transcription
+remain manual and approval-gated; sampled KP TelVue Early Reads use the private digest path
+described above.
 
 The repo runner writes scheduled-run logs under `logs\scheduled-run-YYYYMMDD-HHMMSS.log`.
 Task Scheduler may point at the external hardened runner instead of `scripts\run_pipeline.ps1`.

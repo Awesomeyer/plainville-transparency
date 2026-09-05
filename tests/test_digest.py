@@ -270,15 +270,23 @@ class DigestDryRunTests(unittest.TestCase):
             alert_email="test@example.invalid",
         )
 
-        early_read = SimpleNamespace(html="<div>Automatic KP Meeting Early Read</div>")
+        early_read = SimpleNamespace(
+            html=(
+                "<div><h3>Recording provenance</h3>"
+                "<p>KP School Committee - March 23, 2026</p>"
+                "<table><th>Confidence in notes</th></table></div>"
+            )
+        )
         generator = mock.Mock(return_value=early_read)
         with mock.patch("pipeline.digest._send_email") as send_email:
             send_weekly_digest(self.db, config, early_read_generator=generator)
 
         send_email.assert_called_once()
         sent_html = send_email.call_args.args[2]
-        self.assertIn("Automatic KP Meeting Early Read", sent_html)
+        self.assertIn("Recording provenance", sent_html)
+        self.assertIn("Confidence in notes", sent_html)
         self.assertIn("KP School Committee - March 23, 2026", sent_html)
+        self.assertEqual(sent_html.count("KP School Committee - March 23, 2026"), 1)
         generator.assert_called_once()
         row = self.db.fetchone(
             "SELECT digest_sent_at FROM meeting_videos WHERE id = ?",

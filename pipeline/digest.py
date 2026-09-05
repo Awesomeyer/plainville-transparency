@@ -234,13 +234,14 @@ def _render_digest_item(row: dict) -> str:
 
 
 def _render_video_item(row: dict, early_read_html: str | None = None) -> str:
+    if early_read_html:
+        return f"<li>{early_read_html}</li>\n"
     body_slug = html.escape(row.get("body_slug") or "Unknown body")
     meeting_date = row.get("meeting_date") or "Unknown date"
     title = html.escape(row.get("title") or "Meeting video")
     source_url = html.escape(row.get("source_url") or "")
     link = f' <a href="{source_url}">video</a>' if source_url else ""
-    early_read = f"\n{early_read_html}" if early_read_html else ""
-    return f"<li><strong>{body_slug}</strong> - {meeting_date}: {title}{link}{early_read}</li>\n"
+    return f"<li><strong>{body_slug}</strong> - {meeting_date}: {title}{link}</li>\n"
 
 
 def _select_board_note(db: DB) -> str | None:

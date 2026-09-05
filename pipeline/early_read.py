@@ -71,55 +71,68 @@ def _excerpt(text: str, limit: int = 500) -> str:
     return compact[: limit - 1].rstrip() + "…"
 
 
-def _render(video: dict, samples: list[dict], generated_at: str) -> tuple[str, str]:
+def _markdown_cell(value: str) -> str:
+    return value.replace("|", "\\|")
+
+
+def _confidence_in_notes(transcript: str, agenda_label: str) -> str:
+    if not transcript.strip() or agenda_label == "Possible action or vote":
+        return "Low"
+    return "Medium"
+
+
+def _render(video: dict, samples: list[dict]) -> tuple[str, str]:
     title = str(video.get("title") or "KP School Committee meeting")
     source_url = str(video.get("source_url") or "")
     date = str(video.get("meeting_date") or "date unknown")
     markdown_lines = [
-        f"# KP Meeting Early Read - {date}",
+        "## Recording provenance",
         "",
-        "Sampled, unofficial, incomplete, and generated automatically for a private digest.",
-        "Use the meeting materials for exact names, policy language, amounts, motions, and votes.",
-        "",
-        f"- Recording: {title}",
+        f"- Body: {KP_BODY_SLUG}",
+        f"- Meeting date: {date}",
+        f"- Title: {title}",
         f"- Source: {source_url}",
-        f"- Generated: {generated_at}",
-        f"- Coverage: {len(samples)} samples of {SAMPLE_SECONDS} seconds; not a full transcript",
-        "- Backend: faster-whisper tiny.en, local CPU/int8",
         "",
-        "## Sampled signals",
-        "",
+        "| Timestamp | Agenda label | Notes | Confidence in notes |",
+        "| --- | --- | --- | --- |",
     ]
     html_parts = [
         '<div class="early-read">',
-        "<h3>Automatic KP Meeting Early Read</h3>",
-        (
-            "<p><em>Sampled, unofficial, and incomplete. Use the meeting materials for "
-            "exact names, wording, amounts, motions, and votes.</em></p>"
-        ),
+        "<h3>Recording provenance</h3>",
         "<ul>",
+        f"<li><strong>Body:</strong> {html.escape(KP_BODY_SLUG)}</li>",
+        f"<li><strong>Meeting date:</strong> {html.escape(date)}</li>",
+        f"<li><strong>Title:</strong> {html.escape(title)}</li>",
+        (
+            "<li><strong>Source:</strong> "
+            f'<a href="{html.escape(source_url)}">{html.escape(source_url)}</a></li>'
+        ),
+        "</ul>",
+        '<table border="1" cellpadding="6" cellspacing="0">',
+        (
+            "<thead><tr><th>Timestamp</th><th>Agenda label</th><th>Notes</th>"
+            "<th>Confidence in notes</th></tr></thead><tbody>"
+        ),
     ]
     for sample in samples:
         time_range = f"{_clock(sample['start_seconds'])}–{_clock(sample['end_seconds'])}"
         label = _signal_label(sample["transcript"])
-        excerpt = _excerpt(sample["transcript"])
-        markdown_lines.extend(
-            [
-                f"### {time_range} - {label}",
-                "",
-                excerpt or "No reliable speech was transcribed in this sample.",
-                "",
-            ]
+        notes = _excerpt(sample["transcript"]) or "No reliable speech was transcribed."
+        confidence = _confidence_in_notes(sample["transcript"], label)
+        markdown_lines.append(
+            "| "
+            + " | ".join(_markdown_cell(value) for value in (time_range, label, notes, confidence))
+            + " |"
         )
         html_parts.append(
-            "<li>"
-            f"<strong>{html.escape(time_range)} — {html.escape(label)}</strong><br>"
-            f"{html.escape(excerpt or 'No reliable speech was transcribed in this sample.')}"
-            "</li>"
+            "<tr>"
+            f"<td>{html.escape(time_range)}</td>"
+            f"<td>{html.escape(label)}</td>"
+            f"<td>{html.escape(notes)}</td>"
+            f"<td>{html.escape(confidence)}</td>"
+            "</tr>"
         )
-    html_parts.extend(
-        ["</ul>", f'<p><a href="{html.escape(source_url)}">Open video</a></p>', "</div>"]
-    )
+    html_parts.extend(["</tbody></table>", "</div>"])
     return "\n".join(markdown_lines).rstrip() + "\n", "\n".join(html_parts)
 
 
@@ -263,8 +276,7 @@ def generate_kp_video_early_read(
         transcript_path.write_text(json.dumps(sample, indent=2) + "\n", encoding="utf-8")
         samples.append(sample)
 
-    generated_at = datetime.now(UTC).isoformat()
-    markdown_text, html_text = _render(video, samples, generated_at)
+    markdown_text, html_text = _render(video, samples)
     markdown_path.write_text(markdown_text, encoding="utf-8")
     html_path.write_text(html_text, encoding="utf-8")
     logger.info("Generated private KP Early Read with %d samples: %s", len(samples), markdown_path)

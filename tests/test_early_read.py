@@ -75,8 +75,23 @@ class EarlyReadTests(unittest.TestCase):
             assert result is not None
             self.assertEqual(result.sample_count, len(SAMPLE_FRACTIONS))
             self.assertFalse(result.reused)
-            self.assertIn("Sampled, unofficial, incomplete", result.markdown)
-            self.assertIn("Automatic KP Meeting Early Read", result.html)
+            self.assertIn("## Recording provenance", result.markdown)
+            self.assertIn("- Body: King Philip School Committee", result.markdown)
+            self.assertIn("- Meeting date: 2026-09-14", result.markdown)
+            self.assertIn("- Title: KP School Committee - September 14, 2026", result.markdown)
+            self.assertIn("- Source: https://videoplayer.telvue.com/", result.markdown)
+            self.assertIn(
+                "| Timestamp | Agenda label | Notes | Confidence in notes |",
+                result.markdown,
+            )
+            self.assertIn("<h3>Recording provenance</h3>", result.html)
+            self.assertIn("<th>Timestamp</th>", result.html)
+            self.assertIn("<th>Agenda label</th>", result.html)
+            self.assertIn("<th>Notes</th>", result.html)
+            self.assertIn("<th>Confidence in notes</th>", result.html)
+            self.assertNotIn("Sampled signals", result.html)
+            self.assertNotIn("Backend", result.html)
+            self.assertNotIn("Generated:", result.markdown)
             self.assertEqual(runner.call_count, len(SAMPLE_FRACTIONS))
             self.assertEqual(model_factory.call_count, 1)
             self.assertTrue(Path(result.markdown_path).exists())

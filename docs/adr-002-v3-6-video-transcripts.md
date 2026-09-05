@@ -50,6 +50,9 @@ Early Read during the existing daily digest run. The implementation:
 - does not process historical baseline videos, non-KP bodies, or full meetings;
 - does not publish Early Reads on the public site.
 
+The private email exposes only four provenance fields (body, meeting date, title, source)
+and a four-column table (timestamp, agenda label, notes, confidence in notes).
+
 This amendment approves the media sampling, local transcription, scheduler execution, and
 private email inclusion needed for that bounded path.
 
