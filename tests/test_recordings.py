@@ -11,6 +11,7 @@ from pipeline.db import (
 )
 from pipeline.recordings import (
     KP_BODY_SLUG,
+    create_early_read_packet,
     discover_recording_metadata,
     extract_audio_slice,
     plan_audio_pilot,
@@ -481,6 +482,64 @@ class RecordingMetadataTests(unittest.TestCase):
                 artifact_root=self.db_path.parent / "artifacts",
                 runner=FakeFfmpegRunner(),
             )
+
+    def test_create_early_read_packet_writes_traceable_local_shell(self) -> None:
+        recording_id = self._insert_recording(provider_id="1031533")
+        artifact_root = self.db_path.parent / "artifacts"
+
+        result = create_early_read_packet(
+            self.db,
+            recording_id=recording_id,
+            agenda_sections=("Budget update", "Public comment"),
+            slices=((0, 30), (600, 660)),
+            transcript_path="artifacts/recordings/kp/2026-06-02/segments/0000-0030.txt",
+            artifact_root=artifact_root,
+        )
+
+        packet = Path(result.packet_path)
+        self.assertTrue(packet.exists())
+        text = packet.read_text(encoding="utf-8")
+        self.assertIn("Provider ID: 1031533", text)
+        self.assertIn("Budget update", text)
+        self.assertIn("0s–30s", text)
+        self.assertIn("faster-whisper", text)
+        self.assertIn("Full-meeting transcription performed: no", text)
+        self.assertIn("awaiting human review", text)
+        self.assertEqual(self.db.fetchone("SELECT transcript_status FROM meeting_recordings"),
+                         {"transcript_status": "not_started"})
+
+    def test_create_early_read_packet_dry_run_does_not_write_or_access_media(self) -> None:
+        recording_id = self._insert_recording(provider_id="1031533")
+        artifact_root = self.db_path.parent / "artifacts"
+
+        result = create_early_read_packet(
+            self.db,
+            recording_id=recording_id,
+            agenda_sections=("Consent agenda",),
+            slices=((120, 180),),
+            artifact_root=artifact_root,
+            dry_run=True,
+        )
+
+        self.assertTrue(result.dry_run)
+        self.assertFalse(Path(result.packet_path).exists())
+        self.assertFalse((artifact_root / "recordings").exists())
+
+    def test_create_early_read_packet_rejects_non_kp_recording(self) -> None:
+        recording_id = insert_or_update_meeting_recording(
+            self.db,
+            {
+                "body_slug": "Plainville School Committee",
+                "meeting_date": "2026-06-02",
+                "title": "Other body",
+                "provider": "telvue",
+                "provider_id": "other",
+                "page_url": "https://example.test/other",
+            },
+        )
+
+        with self.assertRaisesRegex(ValueError, "limited to King Philip School Committee"):
+            create_early_read_packet(self.db, recording_id=recording_id)
 
 
 if __name__ == "__main__":

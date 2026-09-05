@@ -225,16 +225,16 @@ class DigestDryRunTests(unittest.TestCase):
         self.assertIsNotNone(row["digest_sent_at"])
         self.assertIsNone(build_weekly_digest_preview(self.db))
 
-    def test_sent_digest_marks_included_videos(self) -> None:
+    def test_sent_digest_marks_included_videos_without_early_read_processing(self) -> None:
         video_id = insert_or_update_meeting_video(
             self.db,
             {
                 "body_slug": "King Philip School Committee",
                 "meeting_date": "2026-03-23",
                 "title": "KP School Committee - March 23, 2026",
-                "source_url": "https://iframe.dacast.com/vod/account/video",
-                "video_provider": "dacast",
-                "provider_id": "account-vod-video",
+                "source_url": "https://videoplayer.telvue.com/player/test/media/1031533",
+                "video_provider": "telvue",
+                "provider_id": "1031533",
             },
         )
         config = EmailConfig(
@@ -247,6 +247,9 @@ class DigestDryRunTests(unittest.TestCase):
             send_weekly_digest(self.db, config)
 
         send_email.assert_called_once()
+        sent_html = send_email.call_args.args[2]
+        self.assertNotIn("Early Read", sent_html)
+        self.assertIn("KP School Committee - March 23, 2026", sent_html)
         row = self.db.fetchone(
             "SELECT digest_sent_at FROM meeting_videos WHERE id = ?",
             (video_id,),
@@ -254,6 +257,7 @@ class DigestDryRunTests(unittest.TestCase):
         self.assertIsNotNone(row)
         assert row is not None
         self.assertIsNotNone(row["digest_sent_at"])
+        self.assertIsNone(build_weekly_digest_preview(self.db))
 
     def test_alert_dry_run_requires_no_gmail_config_and_does_not_mark_alerted(self) -> None:
         doc_id = self._insert_policy_doc()

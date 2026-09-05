@@ -1,5 +1,10 @@
 # v3.6 Recording Transcription Design
 
+> Historical architecture note. For current work, use [ADR 002](adr-002-v3-6-video-transcripts.md),
+> the [implementation plan](v3-6-video-transcripts-implementation-plan.md), and the
+> [verification/risk plan](v3-6-video-transcripts-verification-and-risk.md). The current
+> v3.6 boundary is a manual KP Meeting Early Read pilot, not automatic full transcription.
+
 Status: proposed next-version design
 
 Date: 2026-05-21

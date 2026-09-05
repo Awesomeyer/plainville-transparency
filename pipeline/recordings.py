@@ -199,6 +199,42 @@ class AudioSliceResult:
         }
 
 
+@dataclass(frozen=True)
+class EarlyReadPacketResult:
+    recording_id: int
+    provider: str
+    provider_id: str
+    meeting_date: str | None
+    packet_path: str
+    artifact_dir: str
+    agenda_sections: tuple[str, ...]
+    slices: tuple[tuple[int, int], ...]
+    transcript_path: str | None
+    backend: str
+    model: str
+    human_review_status: str
+    dry_run: bool = False
+
+    def to_row(self) -> dict:
+        return {
+            "recording_id": self.recording_id,
+            "provider": self.provider,
+            "provider_id": self.provider_id,
+            "meeting_date": self.meeting_date,
+            "packet_path": self.packet_path,
+            "artifact_dir": self.artifact_dir,
+            "agenda_sections": list(self.agenda_sections),
+            "slices": [
+                {"start_seconds": start, "end_seconds": end} for start, end in self.slices
+            ],
+            "transcript_path": self.transcript_path,
+            "backend": self.backend,
+            "model": self.model,
+            "human_review_status": self.human_review_status,
+            "dry_run": self.dry_run,
+        }
+
+
 def _meeting_video_to_recording_row(video: dict) -> dict:
     return {
         "meeting_video_id": video["id"],
@@ -374,6 +410,152 @@ def _artifact_paths_for_recording(
         "segments_dir": artifact_dir / "segments",
         "media_manifest": artifact_dir / "media.master.m3u8",
     }
+
+
+def _parse_packet_slice(value: str) -> tuple[int, int]:
+    match = re.fullmatch(r"\s*(\d+)\s*[-:]\s*(\d+)\s*", value)
+    if not match:
+        raise ValueError(f"Invalid slice {value!r}; use START-END seconds")
+    start, end = (int(part) for part in match.groups())
+    if end <= start:
+        raise ValueError("Packet slice end must be greater than start")
+    return start, end
+
+
+def _packet_markdown(
+    recording: dict,
+    *,
+    artifact_dir: Path,
+    agenda_sections: tuple[str, ...],
+    slices: tuple[tuple[int, int], ...],
+    transcript_path: str | None,
+    backend: str,
+    model: str,
+    human_review_status: str,
+) -> str:
+    section_lines = "\n".join(f"- {section}" for section in agenda_sections) or (
+        "- [add agenda section]"
+    )
+    slice_lines = "\n".join(
+        f"- {start}s–{end}s: transcript artifact [add path]"
+        for start, end in slices
+    ) or "- [add start]s–[add end]s: transcript artifact [add path]"
+    return f"""# KP Meeting Early Read Packet Shell
+
+Status: sampled, unofficial, incomplete; {human_review_status}.
+Do not treat this packet as minutes or publish it.
+
+## Recording provenance
+
+- Body: {recording["body_slug"]}
+- Meeting date: {recording.get("meeting_date") or "[unknown]"}
+- Title: {recording["title"]}
+- Provider: {recording["provider"]}
+- Provider ID: {recording["provider_id"]}
+- Source page: {recording["page_url"]}
+- Meeting video ID: {recording.get("meeting_video_id") or "[not linked]"}
+- Packet artifact directory: `{artifact_dir}`
+- Queue transcript path: `{transcript_path or "[not recorded]"}`
+
+## Review plan
+
+Selected agenda sections or labels:
+
+{section_lines}
+
+Selected audio/transcript slices:
+
+{slice_lines}
+
+Backend metadata:
+
+- Backend: {backend}
+- Model/configuration: {model}
+- Human review status: {human_review_status}
+- Full-meeting transcription performed: no
+- Paid/live transcription API called: no
+
+## Candidate observations
+
+Record only timestamped, evidence-shaped notes. Mark each as observation, inference, or
+uncertainty; do not convert this packet into official minutes.
+
+| Timestamp | Agenda label | Observation / inference | Confidence | Review status |
+| --- | --- | --- | --- | --- |
+| `[mm:ss]` | `[section]` | `[candidate observation]` | `[low/medium/high]` | `[review]` |
+
+## Unresolved items
+
+- Names or roles needing verification: [none recorded]
+- Motions or votes needing verification: [none recorded]
+- Action items needing verification: [none recorded]
+- Other uncertainty: [none recorded]
+
+## Review decision
+
+- Human reviewer: [not yet assigned]
+- Reviewed against recording: no
+- Compared with official minutes: no
+- Continue, revise, or park: [pending review]
+"""
+
+
+def create_early_read_packet(
+    db: DB,
+    *,
+    recording_id: int | None = None,
+    provider_id: str | None = None,
+    agenda_sections: Iterable[str] = (),
+    slices: Iterable[tuple[int, int]] = (),
+    transcript_path: str | None = None,
+    backend: str = "faster-whisper (planned/local)",
+    model: str = "tiny.en (planned; not invoked)",
+    human_review_status: str = "awaiting human review",
+    artifact_root: str | Path = "artifacts",
+    dry_run: bool = False,
+) -> EarlyReadPacketResult:
+    """Create one local, unpublished Early Read packet shell without media access."""
+    recording = _select_one_recording(db, recording_id=recording_id, provider_id=provider_id)
+    if recording["body_slug"] != KP_BODY_SLUG:
+        raise ValueError(f"Phase 3 packet is limited to {KP_BODY_SLUG}")
+
+    selected_sections = tuple(section.strip() for section in agenda_sections if section.strip())
+    selected_slices = tuple(slices)
+    for start, end in selected_slices:
+        if start < 0 or end <= start:
+            raise ValueError("Packet slices must have non-negative starts and end after start")
+
+    artifact_dir = Path(_artifact_dir_for_recording(recording, artifact_root=artifact_root))
+    packet_path = artifact_dir / "early-read-packet.md"
+    markdown = _packet_markdown(
+        recording,
+        artifact_dir=artifact_dir,
+        agenda_sections=selected_sections,
+        slices=selected_slices,
+        transcript_path=transcript_path or recording.get("transcript_path"),
+        backend=backend,
+        model=model,
+        human_review_status=human_review_status,
+    )
+    if not dry_run:
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        packet_path.write_text(markdown, encoding="utf-8")
+
+    return EarlyReadPacketResult(
+        recording_id=int(recording["id"]),
+        provider=recording["provider"],
+        provider_id=recording["provider_id"],
+        meeting_date=recording.get("meeting_date"),
+        packet_path=str(packet_path),
+        artifact_dir=str(artifact_dir),
+        agenda_sections=selected_sections,
+        slices=selected_slices,
+        transcript_path=transcript_path or recording.get("transcript_path"),
+        backend=backend,
+        model=model,
+        human_review_status=human_review_status,
+        dry_run=dry_run,
+    )
 
 
 def _optional_positive_int(value: object) -> int | None:
@@ -915,6 +1097,17 @@ def print_audio_slice(result: AudioSliceResult, *, as_json: bool = False) -> Non
     )
 
 
+def print_early_read_packet(result: EarlyReadPacketResult, *, as_json: bool = False) -> None:
+    if as_json:
+        print(json.dumps(result.to_row(), indent=2))
+        return
+    action = "would create" if result.dry_run else "created"
+    print(
+        f"#{result.recording_id} {result.provider}/{result.provider_id}: "
+        f"{action} local Early Read packet shell at {result.packet_path}"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Manage v3.6 recording metadata without media download or transcription."
@@ -1055,6 +1248,50 @@ def main() -> None:
     )
     slice_parser.add_argument("--json", action="store_true", help="Emit JSON result.")
 
+    packet_parser = subparsers.add_parser(
+        "create-early-read-packet",
+        help="Create one local unpublished Early Read packet shell without media access.",
+    )
+    packet_selector = packet_parser.add_mutually_exclusive_group(required=True)
+    packet_selector.add_argument("--recording-id", type=int, help="meeting_recordings.id")
+    packet_selector.add_argument("--provider-id", help="Provider media id")
+    packet_parser.add_argument(
+        "--agenda-section",
+        action="append",
+        default=[],
+        help="Agenda label to include; repeat for multiple labels.",
+    )
+    packet_parser.add_argument(
+        "--slice",
+        action="append",
+        default=[],
+        metavar="START-END",
+        help="Selected seconds range, for example 0-30; repeat for multiple slices.",
+    )
+    packet_parser.add_argument("--transcript-path", help="Existing local transcript artifact path.")
+    packet_parser.add_argument(
+        "--backend",
+        default="faster-whisper (planned/local)",
+        help="Backend metadata to record in the shell.",
+    )
+    packet_parser.add_argument(
+        "--model",
+        default="tiny.en (planned; not invoked)",
+        help="Model/configuration metadata to record in the shell.",
+    )
+    packet_parser.add_argument(
+        "--human-review-status",
+        default="awaiting human review",
+        help="Human review status to record in the shell.",
+    )
+    packet_parser.add_argument("--artifact-root", default="artifacts")
+    packet_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Report the packet path without writing a file or requesting media.",
+    )
+    packet_parser.add_argument("--json", action="store_true", help="Emit JSON result.")
+
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -1115,6 +1352,21 @@ def main() -> None:
                 dry_run=args.dry_run,
             )
             print_audio_slice(result, as_json=args.json)
+        elif args.command == "create-early-read-packet":
+            result = create_early_read_packet(
+                db,
+                recording_id=args.recording_id,
+                provider_id=args.provider_id,
+                agenda_sections=args.agenda_section,
+                slices=tuple(_parse_packet_slice(value) for value in args.slice),
+                transcript_path=args.transcript_path,
+                backend=args.backend,
+                model=args.model,
+                human_review_status=args.human_review_status,
+                artifact_root=args.artifact_root,
+                dry_run=args.dry_run,
+            )
+            print_early_read_packet(result, as_json=args.json)
     finally:
         db.close()
 

@@ -11,12 +11,12 @@ v3.5 verification-first. The accepted path: keep v3's digest/alert/scheduler pro
 recover v1/v2 source intelligence, and add lightweight run/source-check evidence so source
 health is proven rather than inferred.
 
-v3.6 recording/transcription has begun with Phase 1 metadata/queue only. The repo now has
-`pipeline.recordings`, a `meeting_recordings` metadata table, and a manual KP queue derived
-from non-baseline `meeting_videos` rows. This phase does not download media, transcribe
-audio, call transcription APIs, call Gemini, send email, publish transcript content, or
-change scheduler behavior. Verification artifact:
-`docs/verification-v3-6-recording-metadata-queue-2026-07-01.md`.
+v3.6 is governed by `docs/adr-002-v3-6-video-transcripts.md`: a KP-only, manual-first,
+sampled, unofficial, local-artifact-backed Meeting Early Read lane. Phase 3 provides a
+manual `pipeline.recordings create-early-read-packet` helper for one selected KP recording.
+Recording processing and Early Reads remain outside the scheduler, routine digest, alerts,
+public site, and email until separately approved. The earlier automatic digest bridge is
+historical prototype evidence and is not part of the executable digest path.
 
 Always run this before making changes:
 

@@ -196,6 +196,20 @@ summarization, emailing, or publishing:
 uv run python -m pipeline.recordings extract-audio-slice --provider-id 1026491 --start-seconds 0 --duration-seconds 30
 ```
 
+To create one local, unpublished Phase 3 Early Read packet shell for a selected KP
+recording without requesting media or invoking transcription:
+
+```powershell
+uv run python -m pipeline.recordings create-early-read-packet --provider-id 1026491 --agenda-section "Budget update" --slice 0-30 --dry-run
+uv run python -m pipeline.recordings create-early-read-packet --provider-id 1026491 --agenda-section "Budget update" --slice 0-30
+```
+
+The non-dry-run command writes only an ignored local `early-read-packet.md` under the
+selected recording artifact directory. The shell records provenance, selected labels and
+offsets, transcript/backend metadata, timestamped candidate-observation fields, confidence,
+human-review status, and unresolved names/votes/action items. It does not alter the queue
+row or publish the packet.
+
 ## Daily automation on Windows
 
 For normal use, do not run the individual import/summarize/digest commands by hand.
@@ -256,9 +270,9 @@ prepare local unpublished artifacts for the one approved pilot recording. It is 
 scheduled, does not call transcription services or Gemini, does not send email, and does
 not publish transcript content.
 
-For future local audio extraction readiness, the project pins `imageio-ffmpeg` so a bundled
-ffmpeg binary is available without relying on a system PATH install. No local transcription
-backend is configured yet.
+For local pilot work, the project pins `imageio-ffmpeg` and `faster-whisper`; the bundled
+ffmpeg binary does not rely on a system PATH install. Transcription remains a manual,
+approval-gated operation and is not connected to the scheduler, digest, email, or public site.
 
 The repo runner writes scheduled-run logs under `logs\scheduled-run-YYYYMMDD-HHMMSS.log`.
 Task Scheduler may point at the external hardened runner instead of `scripts\run_pipeline.ps1`.
