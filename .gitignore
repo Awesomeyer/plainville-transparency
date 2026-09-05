@@ -15,3 +15,5 @@ artifacts/
 .venv-old/
 docs/verification-*.md
 .claude/
+.pnpm-store/
+digest-site/
