@@ -17,7 +17,8 @@ understanding without creating an unreliable second minutes system.
 - `meeting_videos` is the source of recording identity.
 - `pipeline.recordings` provides a KP metadata queue and controlled pilot-artifact flow.
 - Local recording artifacts are ignored by Git.
-- The v3.5 scheduler may discover videos, but must not run transcription work.
+- The existing daily scheduler may create a bounded automatic Early Read for a newly
+  discovered, non-baseline KP TelVue video before sending the private digest.
 
 ## Phases
 
@@ -51,19 +52,18 @@ that records:
 The helper should be fixture-testable and safe to run without media access. Any command
 that fetches media must remain explicit and single-recording scoped.
 
-### Phase 4: Repeated manual validation
+### Phase 4: Initial manual validation
 
-Use the packet workflow on two or three fresh KP recordings. Compare the Early Read to later
-minutes or direct recording review. Measure time saved, useful signals, missed items, false
-or overconfident claims, review time, and local runtime. Stop if the packet does not save
-time or reviewers cannot distinguish evidence from speculation.
+The June 15 pilot was accepted as useful for early orientation. Exact details remain in the
+meeting materials, so a separate human review gate is not required for the sole recipient's
+private digest.
 
-### Phase 5: Explicit product decision
+### Phase 5: Private digest decision
 
-Only after Phase 4 decide whether to keep the lane manual-only, add a user-triggered full
-transcript command, add a reviewed Early Read to the private digest, expand to another
-body, or add scheduled processing. Each option requires its own approval and verification
-artifact.
+Approved on 2026-09-05: automatically generate a sampled Early Read for new KP TelVue videos
+inside the existing daily pipeline and include it in the sole user's private digest. Keep
+full transcripts, historical backfill, other bodies, and public-site publication outside
+this boundary.
 
 ## Files Likely to Change for Phase 3
 

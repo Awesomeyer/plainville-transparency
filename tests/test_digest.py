@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from pipeline.db import (
@@ -95,6 +96,32 @@ class DigestDryRunTests(unittest.TestCase):
         self.assertIsNotNone(row)
         assert row is not None
         self.assertIsNone(row["digest_sent_at"])
+
+    def test_digest_dry_run_does_not_process_kp_video_media(self) -> None:
+        insert_or_update_meeting_video(
+            self.db,
+            {
+                "body_slug": "King Philip School Committee",
+                "meeting_date": "2026-09-14",
+                "title": "KP School Committee - September 14, 2026",
+                "source_url": "https://videoplayer.telvue.com/player/test/media/2000000",
+                "video_provider": "telvue",
+                "provider_id": "2000000",
+            },
+        )
+        generator = mock.Mock()
+        config = EmailConfig("test@example.invalid", "test", "test@example.invalid")
+
+        with mock.patch("pipeline.digest._send_email") as send_email:
+            send_weekly_digest(
+                self.db,
+                config,
+                dry_run=True,
+                early_read_generator=generator,
+            )
+
+        generator.assert_not_called()
+        send_email.assert_not_called()
 
     def test_digest_preview_writes_same_rendered_html_without_sending(self) -> None:
         self._insert_summary()
@@ -225,7 +252,7 @@ class DigestDryRunTests(unittest.TestCase):
         self.assertIsNotNone(row["digest_sent_at"])
         self.assertIsNone(build_weekly_digest_preview(self.db))
 
-    def test_sent_digest_marks_included_videos_without_early_read_processing(self) -> None:
+    def test_sent_digest_includes_automatic_early_read_and_marks_video(self) -> None:
         video_id = insert_or_update_meeting_video(
             self.db,
             {
@@ -243,13 +270,16 @@ class DigestDryRunTests(unittest.TestCase):
             alert_email="test@example.invalid",
         )
 
+        early_read = SimpleNamespace(html="<div>Automatic KP Meeting Early Read</div>")
+        generator = mock.Mock(return_value=early_read)
         with mock.patch("pipeline.digest._send_email") as send_email:
-            send_weekly_digest(self.db, config)
+            send_weekly_digest(self.db, config, early_read_generator=generator)
 
         send_email.assert_called_once()
         sent_html = send_email.call_args.args[2]
-        self.assertNotIn("Early Read", sent_html)
+        self.assertIn("Automatic KP Meeting Early Read", sent_html)
         self.assertIn("KP School Committee - March 23, 2026", sent_html)
+        generator.assert_called_once()
         row = self.db.fetchone(
             "SELECT digest_sent_at FROM meeting_videos WHERE id = ?",
             (video_id,),
@@ -258,6 +288,34 @@ class DigestDryRunTests(unittest.TestCase):
         assert row is not None
         self.assertIsNotNone(row["digest_sent_at"])
         self.assertIsNone(build_weekly_digest_preview(self.db))
+
+    def test_early_read_failure_still_sends_video_link(self) -> None:
+        insert_or_update_meeting_video(
+            self.db,
+            {
+                "body_slug": "King Philip School Committee",
+                "meeting_date": "2026-09-14",
+                "title": "KP School Committee - September 14, 2026",
+                "source_url": "https://videoplayer.telvue.com/player/test/media/2000000",
+                "video_provider": "telvue",
+                "provider_id": "2000000",
+            },
+        )
+        config = EmailConfig("test@example.invalid", "test", "test@example.invalid")
+
+        with (
+            mock.patch("pipeline.digest._send_email") as send_email,
+            self.assertLogs("pipeline.digest", level="ERROR") as logs,
+        ):
+            send_weekly_digest(
+                self.db,
+                config,
+                early_read_generator=mock.Mock(side_effect=RuntimeError("test failure")),
+            )
+
+        send_email.assert_called_once()
+        self.assertIn("KP School Committee - September 14, 2026", send_email.call_args.args[2])
+        self.assertIn("sending video link without it", "\n".join(logs.output))
 
     def test_alert_dry_run_requires_no_gmail_config_and_does_not_mark_alerted(self) -> None:
         doc_id = self._insert_policy_doc()

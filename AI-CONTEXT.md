@@ -11,12 +11,13 @@ v3.5 verification-first. The accepted path: keep v3's digest/alert/scheduler pro
 recover v1/v2 source intelligence, and add lightweight run/source-check evidence so source
 health is proven rather than inferred.
 
-v3.6 is governed by `docs/adr-002-v3-6-video-transcripts.md`: a KP-only, manual-first,
-sampled, unofficial, local-artifact-backed Meeting Early Read lane. Phase 3 provides a
-manual `pipeline.recordings create-early-read-packet` helper for one selected KP recording.
-Recording processing and Early Reads remain outside the scheduler, routine digest, alerts,
-public site, and email until separately approved. The earlier automatic digest bridge is
-historical prototype evidence and is not part of the executable digest path.
+v3.6 is governed by the 2026-09-05 amendment to
+`docs/adr-002-v3-6-video-transcripts.md`. The manual packet helper remains available. For a
+new, non-baseline KP TelVue video, the existing daily pipeline may also generate six local
+two-minute `faster-whisper tiny.en` samples and include an explicitly unofficial Early Read
+in the sole user's private digest. Generation failure must not block the ordinary video
+link. Historical backfill, full-meeting transcription, non-KP processing, and public-site
+publication remain outside the approved boundary.
 
 Always run this before making changes:
 

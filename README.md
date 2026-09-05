@@ -31,6 +31,7 @@ pipeline/
   kp_videos.py            King Philip meeting video discovery (Wrentham Cable 8/Dacast/TelVue)
   northtv_videos.py       Plainville Select Board, Planning Board, and School Committee videos
   recordings.py           v3.6 recording queue and manual pilot artifacts
+  early_read.py           sampled automatic KP Early Read for the private digest
   summarize.py            Gemini summarization; summaries auto-approved
   digest.py               Daily once-only digest email + KP Policy Subcommittee alert
 
@@ -264,11 +265,13 @@ discovery run for a body records the existing archive as baseline; later newly d
 videos are eligible for the once-only daily digest. Summaries and videos are marked with
 `digest_sent_at` after a real send so they are not intentionally repeated.
 
-v3.6 recording work is separate from digest video discovery. `pipeline.recordings` can
-create and list a manual KP recording queue from existing `meeting_videos` rows and can
-prepare local unpublished artifacts for the one approved pilot recording. It is not
-scheduled, does not call transcription services or Gemini, does not send email, and does
-not publish transcript content.
+`pipeline.recordings` retains the manual KP recording queue and packet tools. For each new,
+non-baseline KP TelVue video, the daily digest path now creates six two-minute samples with
+the locally cached `faster-whisper tiny.en` model, stores ignored local artifacts, and embeds
+an explicitly sampled and unofficial Early Read in the private email. If generation fails,
+the digest still sends the ordinary video link. This path does not backfill historical
+videos, process non-KP bodies, transcribe full meetings, call Gemini or a paid transcription
+API, or publish Early Reads on the public site.
 
 For local pilot work, the project pins `imageio-ffmpeg` and `faster-whisper`; the bundled
 ffmpeg binary does not rely on a system PATH install. Transcription remains a manual,

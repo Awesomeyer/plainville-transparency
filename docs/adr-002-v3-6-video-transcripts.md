@@ -1,8 +1,10 @@
 # ADR 002: v3.6 Video Transcript and Early Read Boundary
 
-Status: accepted for design and manual pilot work
+Status: amended; private digest automation approved
 
 Date: 2026-07-13
+
+Amended: 2026-09-05
 
 ## Context
 
@@ -32,6 +34,24 @@ Adopt a narrow, manual-first KP Meeting Early Read lane.
   until a separate approval gate is passed.
 - Do not expand beyond KP until repeated pilots show that the workflow saves time and
   produces useful, reviewable signals.
+
+### 2026-09-05 amendment
+
+The sole user and digest recipient accepted the June 15 pilot as useful without a separate
+human review step. New, non-baseline KP TelVue videos may now receive an automatic private
+Early Read during the existing daily digest run. The implementation:
+
+- samples six two-minute windows across the recording;
+- uses only locally cached `faster-whisper tiny.en` on CPU;
+- saves ignored local artifacts and reuses them after an email failure;
+- labels the result sampled, unofficial, and incomplete;
+- directs the reader to meeting materials for exact details;
+- sends the ordinary video link when Early Read generation fails;
+- does not process historical baseline videos, non-KP bodies, or full meetings;
+- does not publish Early Reads on the public site.
+
+This amendment approves the media sampling, local transcription, scheduler execution, and
+private email inclusion needed for that bounded path.
 
 ## Consequences
 
