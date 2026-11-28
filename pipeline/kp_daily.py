@@ -254,6 +254,8 @@ def _discover(run, db, path, importer, list_videos):
         (result,) = importer(db_path=str(path), bodies=(BODY_SLUG,), pilot=True)
         if result.association_issues:
             run.state["document_associations"].update(result.association_issues)
+            for day, issues in result.association_issues.items():
+                run.hold(f"meeting:{day}", f"King Philip {day}: " + "; ".join(issues))
         if result.status != "success" or not result.documents_found:
             raise ValueError(
                 "; ".join(result.errors) or "Official PDF listing yielded no documents"

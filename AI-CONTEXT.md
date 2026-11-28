@@ -7,6 +7,22 @@ See README.md for full command reference and architecture details.
 
 ## Current phase
 
+### November 28 Phase 3 local acceptance
+
+The Phase 3 plan and implementation are committed in `2444b88`. Daily-workflow fixture
+tests and a two-meeting rehearsal now cover the real `run_daily` entry point with external
+boundaries replaced. See `docs/phase3-local-runbook.md` and
+`docs/verification/phase3-acceptance-results-2026-11-28.md` for current evidence and limits.
+The shared atomic JSON writer now retries transient Windows permission errors with a
+bounded delay. Live activation, the coverage start date, actual mailbox receipt, and public
+release remain separate checks. Narrow-screen QA remains deferred. The older instruction
+below to derive the Phase 3 plan is superseded by the existing plan and this acceptance work.
+Independent review subsequently found and cleared a missing discovery-conflict report for
+sources rejected before document insertion. The daily workflow now surfaces these holds
+directly during discovery. See `docs/verification/phase3-independent-acceptance-2026-11-28.md`.
+No further actionable blockers were found for the bounded local slice; real unattended
+operation is still unverified.
+
 ### November 28 email digest video transcription removed
 
 Greg requested removing video transcription from the email digest. The digest now sends
