@@ -38,8 +38,7 @@ historical processing belongs here.
 
 ### Phase 3: Repeatable Early Read packet
 
-This is the next implementation slice. Add only a local packet-shell helper or template
-that records:
+Complete. The local packet-shell helper records:
 
 - provider ID and meeting date;
 - agenda sections or labels selected for review;
@@ -65,7 +64,7 @@ inside the existing daily pipeline and include it in the sole user's private dig
 full transcripts, historical backfill, other bodies, and public-site publication outside
 this boundary.
 
-## Files Likely to Change for Phase 3
+## Phase 3 implementation files
 
 - `pipeline/recordings.py` or a small adjacent helper module;
 - focused `tests/test_recordings.py` additions;

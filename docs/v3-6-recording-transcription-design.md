@@ -3,7 +3,8 @@
 > Historical architecture note. For current work, use [ADR 002](adr-002-v3-6-video-transcripts.md),
 > the [implementation plan](v3-6-video-transcripts-implementation-plan.md), and the
 > [verification/risk plan](v3-6-video-transcripts-verification-and-risk.md). The current
-> v3.6 boundary is a manual KP Meeting Early Read pilot, not automatic full transcription.
+> v3.6 boundary includes the bounded automatic private path approved by the 2026-09-05 ADR
+> 002 amendment. Full-meeting processing and public Early Reads remain excluded.
 
 Status: proposed next-version design
 

@@ -1,0 +1,7 @@
+{% if agenda_links %}
+<ul class="meeting-agenda-links">
+  {% for url in agenda_links %}
+  <li><a href="{{ url }}" target="_blank" rel="noopener noreferrer">Agenda{% if agenda_links|length > 1 %} {{ loop.index }}{% endif %}</a></li>
+  {% endfor %}
+</ul>
+{% endif %}

@@ -29,7 +29,6 @@ import logging
 import os
 import re
 import smtplib
-from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from email.mime.multipart import MIMEMultipart
@@ -233,9 +232,7 @@ def _render_digest_item(row: dict) -> str:
     return f"<li><strong>{body_slug}</strong> - {meeting_date} {doc_type}: {title}{link}</li>\n"
 
 
-def _render_video_item(row: dict, early_read_html: str | None = None) -> str:
-    if early_read_html:
-        return f"<li>{early_read_html}</li>\n"
+def _render_video_item(row: dict) -> str:
     body_slug = html.escape(row.get("body_slug") or "Unknown body")
     meeting_date = row.get("meeting_date") or "Unknown date"
     title = html.escape(row.get("title") or "Meeting video")
@@ -278,8 +275,6 @@ def _select_board_note(db: DB) -> str | None:
 
 def build_weekly_digest_preview(
     db: DB,
-    *,
-    video_early_reads: Mapping[int, str] | None = None,
 ) -> DigestPreview | None:
     placeholders = ",".join("?" for _ in _DIGEST_BODY_SLUGS)
     rows = db.fetchall(
@@ -378,8 +373,7 @@ def build_weekly_digest_preview(
         html_parts.append("<h2>New Meeting Videos</h2>\n")
         html_parts.append("<ul>\n")
         for row in videos:
-            early_read_html = (video_early_reads or {}).get(int(row["id"]))
-            html_parts.append(_render_video_item(row, early_read_html))
+            html_parts.append(_render_video_item(row))
         html_parts.append("</ul>\n")
 
     if rows:
@@ -408,7 +402,6 @@ def send_weekly_digest(
     config: EmailConfig,
     dry_run: bool = False,
     preview_html_path: str | None = None,
-    early_read_generator: Callable[[dict], object | None] | None = None,
 ) -> None:
     """
     Send a digest of unsent summaries and videos, grouped by body.
@@ -418,35 +411,6 @@ def send_weekly_digest(
     if preview is None:
         logger.info("No unsent summaries or videos - skipping digest")
         return
-
-    video_early_reads: dict[int, str] = {}
-    if not dry_run and preview.video_ids:
-        placeholders = ",".join("?" for _ in preview.video_ids)
-        videos = db.fetchall(
-            "SELECT id, body_slug, meeting_date, title, source_url, video_provider, provider_id "
-            f"FROM meeting_videos WHERE id IN ({placeholders})",
-            preview.video_ids,
-        )
-        if early_read_generator is None:
-            from pipeline.early_read import generate_kp_video_early_read
-
-            early_read_generator = generate_kp_video_early_read
-        for video in videos:
-            if video["body_slug"] != _KP_BODY_SLUG:
-                continue
-            try:
-                result = early_read_generator(video)
-            except Exception:
-                logger.exception(
-                    "Automatic Early Read failed for video %s; sending video link without it",
-                    video["id"],
-                )
-                continue
-            if result is not None:
-                video_early_reads[int(video["id"])] = str(result.html)
-        if video_early_reads:
-            preview = build_weekly_digest_preview(db, video_early_reads=video_early_reads)
-            assert preview is not None
 
     logger.info(
         "Digest: %d summary/summaries and %d video(s) to include",

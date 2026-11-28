@@ -3,57 +3,50 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Source-backed public meeting records for Plainville, Massachusetts." />
   <title>{% block title %}Plainville Transparency{% endblock %}</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            navy: { DEFAULT: '#1e3a5f', light: '#2d5286', dark: '#142840' }
-          }
-        }
-      }
-    }
-  </script>
+  <link rel="stylesheet" href="{{ url_for('static', path='/site.css') }}" />
 </head>
-<body class="bg-gray-50 text-gray-900 min-h-screen flex flex-col">
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
 
-  <!-- Header -->
-  <header class="bg-[#1e3a5f] text-white shadow-md">
-    <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
-      <a href="/" class="text-lg font-bold tracking-tight hover:opacity-90 leading-tight">
-        Plainville, MA<br>
-        <span class="text-sm font-normal text-blue-200">Government Transparency</span>
+  <div class="ai-notice">
+    <div class="shell ai-notice__inner">
+      <span class="ai-notice__label">AI-assisted</span>
+      <span>Meeting records are generated from official sources and may contain errors.</span>
+      <a href="/corrections">How to report a correction</a>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="shell site-header__inner">
+      <a href="/" class="wordmark" aria-label="Plainville Transparency home">
+        <span class="wordmark__place">Plainville, Massachusetts</span>
+        <span class="wordmark__name">Plainville Transparency</span>
       </a>
-      <nav class="flex items-center gap-6 text-sm font-medium">
-        <a href="/" class="hover:text-blue-200 transition-colors">Home</a>
-        <a href="/search" class="hover:text-blue-200 transition-colors">Search</a>
-        <a href="/game" class="hover:text-blue-200 transition-colors">Game</a>
+      <nav class="primary-nav" aria-label="Primary navigation">
+        <a href="/">Meetings</a>
+        <a href="/search">Search</a>
+        <a href="/corrections">Corrections</a>
       </nav>
     </div>
   </header>
 
-  <!-- Page content -->
-  <main class="max-w-5xl mx-auto px-4 py-8 flex-1 w-full">
+  <main id="main-content" class="shell page-shell">
     {% block content %}{% endblock %}
   </main>
 
-  <!-- Footer -->
-  <footer class="border-t border-gray-200 bg-white text-sm text-gray-500">
-    <div class="max-w-5xl mx-auto px-4 py-6 space-y-1">
-      <p>
-        Government documents sourced from
-        <a href="https://www.plainville.ma.us" target="_blank" rel="noopener"
-           class="text-blue-700 underline hover:text-blue-900">plainville.ma.us</a>.
-        This is an independent transparency project — not an official government site.
-      </p>
-      <p class="text-gray-400">
-        AI-generated summaries are automatically produced and may contain errors.
-        Always refer to the original document for authoritative information.
-      </p>
+  <footer class="site-footer">
+    <div class="shell site-footer__inner">
+      <div>
+        <strong>Plainville Transparency</strong>
+        <p>An independent civic project. This is not an official government site.</p>
+      </div>
+      <div>
+        <p>Official records remain the authoritative source.</p>
+        <a href="/corrections">Corrections and source questions</a>
+      </div>
     </div>
   </footer>
-
 </body>
 </html>

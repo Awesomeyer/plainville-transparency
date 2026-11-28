@@ -10,11 +10,56 @@ which grew an admin pipeline and staging queue that wasn't serving the core need
 
 ---
 
+## Public review/publication workflow (local rehearsal)
+
+The [approved project specification](docs/project-spec.md) is the working baseline as of
+November 25. It defines the resident experience, document and full-recording requirements,
+operating policies, implementation phases, acceptance evidence, and deferred decisions.
+
+The [Phase 1 local document runbook](docs/local-document-runbook.md) describes the manual
+discovery-to-Terra-to-page command and its offline demonstration.
+
+Current product direction: [automatic publication design](docs/automatic-publication-design.md)
+(November 18). Generate summaries and publish automatically; factual verification/pass-fail
+gates, claim filtering and error suppression/restoration are deferred. The existing
+production human-gated implementation below is unchanged.
+
+A separate [local prototype](docs/direct-publication-local-runbook.md) now demonstrates
+the direct flow with a saved-response replay and the existing meeting-page template.
+It does not enable public publication. A [repeatable Terra runner](docs/terra-runner-local-runbook.md)
+now generates from a saved PDF through ChatGPT-signed-in Codex, publishes the whole response
+locally, and records runtime and before/after allowance observations. Identical inputs reuse
+the saved result. It is separate from the daily pipeline.
+
+The private automatic-publication Stage 1 rehearsal has a separate
+[runbook](docs/automatic-publication-stage1-runbook.md). It exercises synthetic decision
+checks and writes private HTML/email artifacts only; it does not replace production human
+actions or qualify real sources.
+
+[Operator guide](docs/public-record-operator-guide.md) ·
+[Accepted policy](docs/public-record-review-publication-policy.md) ·
+[Implementation specification](docs/public-record-workflow-spec.md)
+
+Draft, validated and approved candidates stay private until separate explicit publication.
+Withdrawals suppress generated text on meeting pages and search. Public HTTP is query-only;
+legacy AI summaries no longer render or match searches. The local CLI only accepts marked
+disposable databases. To exercise all lifecycle states with simulated humans and synthetic
+source rows, use a new output directory:
+
+```powershell
+.\.venv\Scripts\python.exe -B -m tests.rehearse_public_record_workflow `
+  --output tmp\publication-workflow-new-rehearsal
+```
+
+No live database, external call or real approval is needed. `CORRECTIONS_EMAIL` remains
+unset until Greg supplies an address. Prototype display requires both `ENVIRONMENT=local`
+and `LOCAL_PUBLIC_RECORD_DEMO=true`; production schema absence is metadata-only.
+
 ## What this does
 
 - **Scrapes** agendas, minutes, and packets from CivicPlus, BoardDocs, and kingphilip.org
 - **Discovers** meeting videos from Wrentham Cable 8/Dacast/TelVue and Plainville North TV
-- **Summarizes** each document with Gemini 2.5 Flash (free tier)
+- **Summarizes** each document with Gemini 2.5 Flash in the existing daily pipeline (the connected project is paid Tier 1); the local prototype uses Terra through Codex
 - **Emails** a daily digest of unsent summaries and newly discovered KP videos via Gmail SMTP
 - **Alerts** immediately when a new KP Policy Subcommittee meeting is posted (2-day notice window)
 - **Hosts** a minimal read-only website for browsing and searching summaries
@@ -37,7 +82,13 @@ pipeline/
 
 api/
   main.py                 FastAPI app (read-only public routes only)
-  routes/public.py        /, /bodies/{slug}, /meetings/{id}, /search
+  public_record_contract.py  versioned JSON validation and canonical fingerprints
+  public_records.py       separate, prebuilt public meeting-record prototypes
+  rendering.py            Markdown sanitizer and approved source-URL policy
+  routes/public.py        /, /bodies/{slug}, /meetings/{id}, /search, /corrections
+
+migrations/public/        numbered, checksummed public-record up/down migrations
+public_records/           reviewed versioned public-record JSON fixtures
 
 Scheduler (APScheduler):
   Daily   → kingphilip_scraper → alert if new Policy Subcommittee meeting
@@ -81,6 +132,55 @@ The v3.5 verification-first pass is governed by:
 The accepted next path is a hybrid: keep v3's digest/alert/scheduler product loop,
 recover v1/v2 source intelligence and parser tests, and add lightweight run/source-check
 evidence so source health is proven rather than inferred.
+
+### Public-record Phase 2 rehearsal
+
+The public-record schema is approved only for disposable-copy rehearsal. The command refuses
+the live `plainville.db`, refuses the configured API database path, and refuses any target
+without the sidecar marker created by `create-copy`. The marker is bound to the created file's
+filesystem identity; replacement files and databases with hard links are rejected. Public HTTP
+routes do not import or call this migration module.
+
+From the repository root, create one new disposable copy:
+
+```powershell
+uv run python -B -m pipeline.public_record_migrations create-copy `
+  --source plainville.db `
+  --db tmp\phase2-rehearsal.db
+```
+
+Apply and inspect the numbered migrations:
+
+```powershell
+uv run python -B -m pipeline.public_record_migrations apply --db tmp\phase2-rehearsal.db
+uv run python -B -m pipeline.public_record_migrations inspect --db tmp\phase2-rehearsal.db
+```
+
+Repeat `apply` to prove checksum-verified idempotence, then persist the reviewed meeting 177
+contract into that copy and inspect it:
+
+```powershell
+uv run python -B -m pipeline.public_record_migrations apply --db tmp\phase2-rehearsal.db
+uv run python -B -m pipeline.public_record_migrations seed-meeting-177 `
+  --db tmp\phase2-rehearsal.db
+uv run python -B -m pipeline.public_record_migrations inspect --db tmp\phase2-rehearsal.db
+```
+
+Roll back all public migrations and inspect the restored private-only copy:
+
+```powershell
+uv run python -B -m pipeline.public_record_migrations rollback --db tmp\phase2-rehearsal.db
+uv run python -B -m pipeline.public_record_migrations inspect --db tmp\phase2-rehearsal.db
+```
+
+The inspector compares all private-table row counts and deterministic full-row fingerprints,
+plus document summary/alert flags, summary/video digest flags, and recording status counts,
+against the baseline captured at copy creation. The v1.0.0 JSON Schema can be printed without
+opening any database:
+
+```powershell
+uv run python -B -m pipeline.public_record_migrations contract-schema
+```
 
 Start v3.5 work by checking current repo and database health before changing scraper,
 digest, alert, or summarization behavior:
@@ -265,16 +365,9 @@ discovery run for a body records the existing archive as baseline; later newly d
 videos are eligible for the once-only daily digest. Summaries and videos are marked with
 `digest_sent_at` after a real send so they are not intentionally repeated.
 
-`pipeline.recordings` retains the manual KP recording queue and packet tools. For each new,
-non-baseline KP TelVue video, the daily digest path now creates six two-minute samples with
-the locally cached `faster-whisper tiny.en` model, stores ignored local artifacts, and embeds
-an explicitly sampled and unofficial Early Read in the private email. If generation fails,
-the digest still sends the ordinary video link. This path does not backfill historical
-videos, process non-KP bodies, transcribe full meetings, call Gemini or a paid transcription
-API, or publish Early Reads on the public site.
-
-The Early Read email section contains only recording provenance (body, meeting date, title,
-and source) followed by a table with timestamp, agenda label, notes, and confidence in notes.
+Meeting videos appear in the private digest as links only. The digest does not download
+recording audio, transcribe videos, or generate or embed sampled Early Reads.
+`pipeline.recordings` and the standalone recording tools remain available for local pilot work.
 
 For local pilot work, the project pins `imageio-ffmpeg` and `faster-whisper`; the bundled
 ffmpeg binary does not rely on a system PATH install. Full-meeting and non-KP transcription

@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from pipeline.early_read import SAMPLE_FRACTIONS, generate_kp_video_early_read
+from pipeline.early_read import SAMPLE_FRACTIONS, _render, generate_kp_video_early_read
 
 
 class _Response:
@@ -89,6 +89,8 @@ class EarlyReadTests(unittest.TestCase):
             self.assertIn("<th>Agenda label</th>", result.html)
             self.assertIn("<th>Notes</th>", result.html)
             self.assertIn("<th>Confidence in notes</th>", result.html)
+            self.assertIn("The sample appears to include motion or vote language.", result.markdown)
+            self.assertNotIn("Motion and budget discussion", result.markdown)
             self.assertNotIn("Sampled signals", result.html)
             self.assertNotIn("Backend", result.html)
             self.assertNotIn("Generated:", result.markdown)
@@ -102,6 +104,25 @@ class EarlyReadTests(unittest.TestCase):
             assert reused is not None
             self.assertTrue(reused.reused)
             self.assertEqual(reused.html, result.html)
+
+    def test_render_uses_packet_shell_observation_as_notes(self) -> None:
+        markdown, html = _render(
+            self.video,
+            [
+                {
+                    "start_seconds": 0,
+                    "end_seconds": 120,
+                    "transcript": "Raw transcript text that should not appear in the digest.",
+                    "observation_inference": "The committee discusses proposed handbook changes.",
+                    "confidence": "High",
+                }
+            ],
+        )
+
+        self.assertIn("The committee discusses proposed handbook changes.", markdown)
+        self.assertIn("The committee discusses proposed handbook changes.", html)
+        self.assertIn("| High |", markdown)
+        self.assertNotIn("Raw transcript text", markdown)
 
     def test_non_kp_or_non_telvue_video_is_not_processed(self) -> None:
         for field, value in (("body_slug", "Select Board"), ("video_provider", "northtv")):

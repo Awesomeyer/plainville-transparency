@@ -56,15 +56,19 @@ and a four-column table (timestamp, agenda label, notes, confidence in notes).
 This amendment approves the media sampling, local transcription, scheduler execution, and
 private email inclusion needed for that bounded path.
 
+The amendment supersedes the earlier blanket restriction on routine digest and scheduler
+use only for this exact private path. The public-site restriction remains in force.
+
 ## Consequences
 
 The first useful outcome is a timestamped internal aid for deciding what to inspect in a
 recording. It will not produce complete minutes, reliable speaker attribution, or
 automatic coverage of every meeting.
 
-The user must explicitly select a recording and approve any live media access or paid
-transcription work. A future change to scheduler, email, public publishing, or additional
-bodies requires a new design boundary.
+Manual pilots still require explicit recording selection and approval for live media work.
+The bounded automatic private path above does not require per-recording selection. Paid or
+live transcription services, full-meeting processing, public publishing, and additional
+bodies require a new design boundary.
 
 ## Rejected Alternatives
 
@@ -73,10 +77,11 @@ bodies requires a new design boundary.
 Rejected because it would create unbounded media, compute, and review work before value is
 proven.
 
-### Add transcripts directly to the v3.5 digest
+### Add transcripts directly to the v3.5 digest (original decision)
 
-Rejected because unofficial, incomplete claims should not appear alongside document
-summaries and official records without review.
+Originally rejected before the June 15 pilot. The 2026-09-05 amendment later approved only
+sampled, qualified Early Read notes for the sole recipient's private digest; it did not
+approve full transcripts or public output.
 
 ### Start with all monitored boards
 
@@ -90,11 +95,12 @@ content.
 
 ## Approval Gates
 
-The following require explicit approval before implementation or execution:
+Outside the exact automatic private path approved by the amendment, the following require
+explicit approval before implementation or execution:
 
 1. Downloading media for a selected recording.
 2. Calling a paid or live transcription service.
 3. Processing a full meeting rather than short samples.
-4. Including Early Reads in email or the public site.
-5. Adding recording processing to the scheduler.
+4. Including Early Reads in any additional email surface or the public site.
+5. Adding any other recording processing to the scheduler.
 6. Expanding from KP to another body.

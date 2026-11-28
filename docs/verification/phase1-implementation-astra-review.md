@@ -1,0 +1,25 @@
+# Phase 1 implementation review
+
+GPT-6.2 Astra independently reviewed the Phase 1 document command, source discovery, Terra runner, snapshot schema, and local page against the November 25 specification and implementation plan. The table records the initial findings. The implementation now includes the corresponding corrections.
+
+| Priority | Finding | Evidence and requested correction |
+| --- | --- | --- |
+| High | A King Philip date can include two committees. | The source database's October 19 group includes the 7 p.m. School Committee agenda, its agenda with exhibits, and the 6:45 p.m. Sick Bank Subcommittee agenda. October 5 and September 14 also combine Finance Subcommittee and School Committee agendas. The importer checked for conflicting dates but grouped these sources together. Hold obvious committee conflicts in both fresh and cloned rows and report the affected source URLs. |
+| High | A different allowance bucket could authorize Terra. | The initial reserve check accepted a sole pair of five-hour and weekly windows from any bucket when the shared Codex bucket was absent. Require the applicable shared Codex bucket and defer when it is missing. |
+| Medium | CivicPlus checked for same-day conflicts within each category. | Two different agendas in the dedicated board category and the shared notices category could reach one meeting. Compare URLs across the requested board's categories, deduplicate the same URL, and hold conflicting groups. |
+| Medium | A shared listing failure could disappear from the board report. | CivicPlus recorded a failed category fetch under the category name. Source import returned only the requested board's result. Propagate shared-category errors to the affected pilot board. |
+| Medium | The separate replay command could replace pilot completion state. | The replay writer accepted an existing pilot directory and could publish a scalar snapshot with empty completed IDs. Protect that entry point with the shared directory lock and pilot marker. |
+| Low | Read-only SQLite access depended on a build default. | The initial clone passed a file URI with `mode=ro` to Python's SQLite connection without explicitly enabling URI interpretation. Use `uri=True`. |
+| Low | Historical discovery cutoff used UTC midnight. | The clone's SQLite `fetched_at` default is UTC. Taking its first ten characters misclassifies the evening before Eastern activation. Convert to Eastern before comparing dates. |
+
+The source database was inspected read-only. Its Plainville School Committee records include 50 HTML agendas with saved text. The Planning and Select Board agenda and minutes records use extensionless CivicPlus links. These observed data shapes match the two new input-preparation paths. The existing Terra runner and BoardDocs suites passed all 37 tests using the local Python 3.12 runtime and injected model/account adapters.
+
+## Recheck
+
+- The pilot now holds both mixed School Committee/subcommittee groups and standalone King Philip subcommittee agendas. The latter occurs in the actual September 30 and November 9 records. The report explains the issue and retains the source URLs.
+- The reserve check requires the shared Codex bucket and both window durations. The CivicPlus pilot groups records across categories and attaches shared-listing fetch errors to the requested board. The clone explicitly opens a read-only URI, includes committed WAL data, and converts UTC discovery timestamps to Eastern before applying the cutoff.
+- The saved-response and saved-PDF commands both refuse pilot directories under the shared writer lock. Snapshot validation requires completed IDs to match the ordered saved sources. The pilot's atomic JSON replacement commits the page and those IDs together.
+- The saved `phase1-offline-demo/rehearsal.json` shows two initial pages, zero jobs on the ordinary duplicate run, one failed update, zero jobs on its same-day rerun, and one publication on next-day recovery. The rehearsal checks the prior snapshot after both the failed update and the same-day rerun. It checks the recovered page for the second PDF's page-1 citation and the original agenda link. Response text and allowance readings in this rehearsal are synthetic.
+- The final retry-accounting correction identifies the pending document whose preparation failed. The new mixed good/unreadable PDF regression confirms that only the unreadable document receives a failed attempt, and the good document can subsequently publish. Meeting-wide generation, publication, and aggregate-size failures still apply to the whole pending input group.
+
+**Code review disposition.** All findings above are resolved. The final independent run passed all 68 tests in the local pipeline, BoardDocs, source-check, and Terra runner suites. These tests use injected network, generator and account adapters. The rehearsal establishes local integration behavior. A fresh Terra-generated representative page, desktop/mobile visual inspection, and Greg's review remain phase acceptance evidence to collect.

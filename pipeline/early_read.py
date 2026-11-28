@@ -81,6 +81,65 @@ def _confidence_in_notes(transcript: str, agenda_label: str) -> str:
     return "Medium"
 
 
+def _sample_text(sample: dict[str, object], *keys: str) -> str:
+    """Return the first populated human-written field from a sample."""
+    for key in keys:
+        value = sample.get(key)
+        if value:
+            return str(value)
+    return ""
+
+
+def _observation_inference(transcript: str, agenda_label: str) -> str:
+    """Create the concise, qualified note used by the Early Read Packet Shell."""
+    if not transcript.strip():
+        return "No reliable speech was transcribed in this sample."
+
+    if agenda_label == "Possible action or vote":
+        return (
+            "The sample appears to include motion or vote language. Exact motion wording, "
+            "disposition, and vote count should be checked against the meeting materials."
+        )
+    if agenda_label == "Budget or finance discussion":
+        return (
+            "The sample appears to discuss budget or finance matters. Amounts, decisions, "
+            "and attributed speakers should be checked against the meeting materials."
+        )
+    if agenda_label == "Policy or handbook discussion":
+        return (
+            "The sample appears to discuss policy or handbook matters. Exact proposed "
+            "language and decisions should be checked against the meeting materials."
+        )
+    if agenda_label == "Public comment":
+        return (
+            "The sample appears to include public comment. Speaker identities and exact "
+            "statements should be checked against the meeting materials."
+        )
+    return (
+        "The sample contains meeting discussion, but the automatic sample does not identify "
+        "a more specific agenda signal. Use the meeting materials for exact context."
+    )
+
+
+def _notes(sample: dict[str, object], agenda_label: str) -> str:
+    """Use the packet-shell observation when present, otherwise infer one from the sample."""
+    observation = _sample_text(
+        sample,
+        "observation_inference",
+        "observation",
+        "notes",
+    )
+    if observation:
+        return _excerpt(observation)
+    return _observation_inference(str(sample.get("transcript", "")), agenda_label)
+
+
+def _note_confidence(sample: dict[str, object], transcript: str, agenda_label: str) -> str:
+    return _sample_text(sample, "confidence_in_notes", "confidence") or _confidence_in_notes(
+        transcript, agenda_label
+    )
+
+
 def _render(video: dict, samples: list[dict]) -> tuple[str, str]:
     title = str(video.get("title") or "KP School Committee meeting")
     source_url = str(video.get("source_url") or "")
@@ -117,8 +176,8 @@ def _render(video: dict, samples: list[dict]) -> tuple[str, str]:
     for sample in samples:
         time_range = f"{_clock(sample['start_seconds'])}–{_clock(sample['end_seconds'])}"
         label = _signal_label(sample["transcript"])
-        notes = _excerpt(sample["transcript"]) or "No reliable speech was transcribed."
-        confidence = _confidence_in_notes(sample["transcript"], label)
+        notes = _notes(sample, label)
+        confidence = _note_confidence(sample, sample["transcript"], label)
         markdown_lines.append(
             "| "
             + " | ".join(_markdown_cell(value) for value in (time_range, label, notes, confidence))

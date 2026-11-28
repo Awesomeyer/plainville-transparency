@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% block title %}{{ record.body_name }} · {{ record.meeting_date }} · Plainville Transparency{% endblock %}
+
+{% macro citations(items, claim_text) %}
+  <div class="claim-citations">
+  {% for support in items|map(attribute='supports')|unique(case_sensitive=true) %}
+  <div class="claim-citation">
+    {% if support != claim_text %}<span class="citation-support">{{ support }}</span>{% endif %}
+    {% for citation in items|selectattr('supports', 'equalto', support) %}
+    <a class="citation" href="#{{ citation.anchor }}" data-citation-id="{{ citation.citation_id }}"
+       data-source-key="{{ citation.source_key }}">{{ citation.locator }}</a>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  </div>
+{% endmacro %}
+
+{% macro item_list(items) %}
+<div class="item-list">
+  {% for item in items %}
+  <article class="item-card">
+    <h3>{{ item.title }}</h3>
+    <p>{{ item.detail }}</p>
+    {{ citations(item.citations, item.detail) }}
+  </article>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro coverage_notes(notes) %}
+{% if notes %}
+<div class="caveats">
+  <p><strong>Coverage notes</strong></p>
+  <ul>{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% endmacro %}
+
+{% block content %}
+{% if record.private_preview %}
+<section class="reference-box" aria-label="Private preview">{{ record.private_preview }}</section>
+{% endif %}
+{% if record.publication %}
+<section class="reference-box" aria-label="Publication status">
+  {% if record.publication.updated_eastern %}
+  <strong>Updated {{ record.publication.updated_eastern }}</strong>
+  <span>AI-generated</span>
+  {% elif record.publication.mode == 'automatic' %}
+  <strong>Published automatically {{ record.publication.date }} (UTC)</strong>
+  <span>AI-generated · updated {{ record.publication.generated_at }} (UTC)</span>
+  {% else %}
+  <strong>Published {{ record.publication.date[:10] }} (UTC)</strong>
+  <span>Human review recorded {{ record.publication.reviewed_at[:10] }} (UTC)</span>
+  {% endif %}
+</section>
+{% endif %}
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/">Meetings</a>
+  <span aria-hidden="true">/</span>
+  <a href="{{ body_url }}">{{ record.body_name }}</a>
+  <span aria-hidden="true">/</span>
+  <span>{{ record.date_label }}</span>
+</nav>
+
+<article class="record-layout">
+  <div class="record-main">
+    <header class="record-header">
+      <div class="eyebrow">{{ record.body_name }} · {{ record.date_label }}</div>
+      <h1>{{ record.headline }}</h1>
+      {% if not record.automatic_summary %}
+      {% include "_meeting_agenda_links.html" %}
+      <p class="dek">{{ record.overview }}</p>
+      {% endif %}
+    </header>
+
+    {% if record.automatic_summary %}
+    <section class="record-section" aria-label="Meeting summary">
+      <div class="prose-card">{{ record.automatic_summary | md_to_html }}</div>
+    </section>
+    {% if record.publication.updated_eastern %}
+    {% include "_meeting_agenda_links.html" %}
+    {% endif %}
+    {% endif %}
+
+    {% if record.meeting_updates or record.outcomes %}
+    <section id="meeting-updates" class="record-section" aria-labelledby="updates-heading">
+      <div class="section-heading">
+        <h2 id="updates-heading">Meeting updates</h2>
+      </div>
+      {% if record.meeting_updates %}
+      {{ item_list(record.meeting_updates) }}
+      {% endif %}
+      {% if record.outcomes %}
+      <div class="outcome-grid">
+        {% for outcome in record.outcomes %}
+        <article class="outcome-card">
+          <div class="outcome-card__top">
+            <h3>{{ outcome.label }}</h3>
+            <span>{{ outcome.state }}</span>
+          </div>
+          <p>{{ outcome.detail }}</p>
+          {% for item in outcome["items"] %}
+          <div class="outcome-item">
+            <p>{{ item.statement }}</p>
+            {{ citations(item.citations, item.statement) }}
+          </div>
+          {% endfor %}
+        </article>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {{ coverage_notes(record.caveats) }}
+    </section>
+    {% endif %}
+
+    {% if record.agenda_items %}
+    <section id="agenda-notes" class="record-section" aria-labelledby="agenda-heading">
+      <div class="section-heading">
+        <h2 id="agenda-heading">Agenda notes</h2>
+      </div>
+      {{ item_list(record.agenda_items) }}
+    </section>
+    {% endif %}
+
+    <section class="basis-callout" aria-labelledby="basis-heading">
+      <h2 id="basis-heading">{{ record.record_kind }}</h2>
+      <p>{{ record.basis }}</p>
+      {% if not (record.meeting_updates or record.outcomes) %}
+      {{ coverage_notes(record.caveats) }}
+      {% endif %}
+    </section>
+
+    {% if record.topics %}
+    <section class="record-section" aria-labelledby="topics-heading">
+      <div class="section-heading">
+        <p class="section-kicker">Browse later</p>
+        <h2 id="topics-heading">Topics</h2>
+      </div>
+      <ul class="topic-list" aria-label="Meeting topics">
+        {% for topic in record.topics %}<li>{{ topic }}</li>{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
+
+  <aside class="record-sidebar" aria-label="Record sources and status">
+    <section class="sidebar-card">
+      <h2>Source completeness</h2>
+      <p class="sidebar-intro">What is available in the current local source set.</p>
+      <dl class="completeness-list">
+        {% for item in record.completeness %}
+        <div>
+          <dt>{{ item.label }}</dt>
+          <dd class="source-state source-state--{{ item.tone }}">{{ item.state }}</dd>
+          <dd class="completeness-note">{{ item.note }}
+            {% for source in item.sources %}
+            <a href="#{{ source.anchor }}">{{ source.source_key }}</a>
+            {% endfor %}
+          </dd>
+        </div>
+        {% endfor %}
+      </dl>
+    </section>
+
+    {% for source in record.sources %}
+    <section id="{{ source.anchor }}" data-source-key="{{ source.source_key }}" class="sidebar-card source-card">
+      {% set source_url = source.source_url | safe_source_url %}
+      <p class="section-kicker">Official {{ source.kind }}</p>
+      <h2>{{ source.title }}</h2>
+      <p>{{ source.description }}</p>
+      {% if source_url %}
+        <a class="source-button" href="{{ source_url }}" target="_blank" rel="noopener noreferrer">
+          Open official {{ source.kind }} <span aria-hidden="true">&#8599;</span>
+        </a>
+      {% endif %}
+      <p class="source-id">Source key: {{ source.source_key }}</p>
+      {% if source.public_source_id %}<p class="source-id">Public source ID: {{ source.public_source_id }}</p>{% endif %}
+    </section>
+    {% endfor %}
+
+    <section class="sidebar-card disclosure-card">
+      <p class="section-kicker">{{ record.generated_label }}</p>
+      <h2>About this summary</h2>
+      <p>{{ record.generated_note }}</p>
+    </section>
+
+    <section class="correction-card">
+      <h2>See something wrong?</h2>
+      <p>Report the disputed text and the official source that supports a correction.</p>
+      <a href="{{ record.corrections_url }}">Report a correction</a>
+      {% if contact_email %}<p><a href="mailto:{{ contact_email }}">{{ contact_email }}</a></p>{% endif %}
+    </section>
+  </aside>
+</article>
+{% if record.history %}
+<section class="prose-card" aria-label="Publication history">
+<h2>Publication history</h2>
+{% for entry in record.history %}
+<p>{{ entry.date[:10] }} (UTC) · {{ entry.action | capitalize }}{% if entry.note %}: {{ entry.note }}{% endif %}</p>
+{% endfor %}
+</section>
+{% endif %}
+{% endblock %}

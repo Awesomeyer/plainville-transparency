@@ -1,0 +1,9 @@
+# Phase 3 plan review
+
+**Approved for implementation with the following details.** The existing preview, local database, Terra generation command and SMTP helper cover the required infrastructure. A daily command, recording adapter and small state file are sufficient.
+
+- Keep the daily activation date and listing baselines separate from the existing Phase 1 pilot settings. The old date and pilot IDs are already bound to the approved preview. Establish each baseline from a successful, recognizable listing. A failed fetch or unexpected empty player listing must leave the baseline pending. Test adoption of the existing preview with an older start date and discovery of a newly listed older meeting.
+- Restrict discovery and work selection to King Philip. Reuse the TelVue listing parser directly. The private video discovery wrapper applies archive suppression by meeting date, which would suppress a delayed recording. Compare the listing ID with the player's own media ID when available and preserve caption language metadata when selecting English tracks. The existing resolver prefers the URL ID, and the existing track helper discards language fields.
+- Use the same process-held lock in the daily and existing preview writers. Allow its specific file during first-time preview initialization. Exercise process termination and reacquisition along with concurrent invocations. Read both the October 19 transcript format and the new adapter's persisted format on a later document update.
+
+The four-hour ceiling is a reasonable provisional resource limit. Report over-limit items and document the limit alongside measured runtime. The scheduler dry run and fixture mail checks establish configuration and software behavior. Live activation and actual mailbox receipt remain separate checks. The plan accurately describes the duplicate-delivery window after SMTP acceptance.

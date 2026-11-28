@@ -218,6 +218,8 @@ class BoardDocsScraper:
         recent_only: bool = False,
         dry_run: bool = False,
         year_filter: int | None = None,
+        pilot: bool = False,
+        pilot_dates: tuple[str, ...] = (),
     ) -> list[SourceCheckResult]:
         result = SourceCheckResult(
             run_id=run_id,
@@ -242,17 +244,37 @@ class BoardDocsScraper:
 
         # Group by date; prefer minutes over agenda for each date.
         by_date: dict[date, dict] = defaultdict(dict)
+        pilot_by_date: dict[date, dict] = defaultdict(dict)
         for m in meetings:
             meeting_date = _parse_numberdate(m.get("numberdate", ""))
             if not meeting_date:
                 continue
             doc_type = _classify_meeting_type(m.get("name", ""))
+            if pilot:
+                if (
+                    meeting_date.year >= date.today().year
+                    or meeting_date.isoformat() in pilot_dates
+                ):
+                    pilot_by_date[meeting_date][m["unique"]] = {**m, "_doc_type": doc_type}
+                continue
             existing = by_date[meeting_date]
             if not existing or (doc_type == "Minutes" and existing.get("_doc_type") != "Minutes"):
                 by_date[meeting_date] = {**m, "_doc_type": doc_type}
 
         selected = sorted(by_date.values(), key=lambda x: x.get("numberdate", ""))
-        if recent_only:
+        if pilot:
+            selected = []
+            for meeting_date, entries in sorted(pilot_by_date.items()):
+                kinds = [entry["_doc_type"] for entry in entries.values()]
+                if len(kinds) != len(set(kinds)):
+                    links = [_agenda_public_url(self._public_base, key) for key in entries]
+                    result.association_issues[meeting_date.isoformat()] = [
+                        "Multiple same-day BoardDocs sessions require association review: "
+                        + ", ".join(links)
+                    ]
+                    continue
+                selected.extend(entries.values())
+        elif recent_only:
             selected = selected[-1:]
             logger.info("recent_only=True - limiting to 1 most recent meeting")
 
@@ -314,15 +336,30 @@ class BoardDocsScraper:
                 title = a.get_text(" ", strip=True)
                 if " (" in title:
                     title = title[: title.rfind(" (")].strip()
+                att_url = urljoin("https://go.boarddocs.com", a["href"].strip())
                 if not _is_minutes_exhibit(title):
+                    if pilot:
+                        result.coverage_gaps.setdefault(meeting_date.isoformat(), []).append(
+                            f"Linked BoardDocs attachment omitted from saved text: {title}"
+                        )
                     continue
 
-                att_url = urljoin("https://go.boarddocs.com", a["href"].strip())
+                if pilot:
+                    try:
+                        minutes_date = _parse_minutes_date(title)
+                    except ValueError:
+                        minutes_date = None
+                    if minutes_date is None:
+                        result.association_issues.setdefault(meeting_date.isoformat(), []).append(
+                            f"BoardDocs minutes date is uncertain: {title} ({att_url})"
+                        )
+                        continue
                 if url_already_fetched(db, att_url):
                     result.documents_skipped += 1
                     continue
 
-                minutes_date = _parse_minutes_date(title) or meeting_date
+                if not pilot:
+                    minutes_date = _parse_minutes_date(title) or meeting_date
                 result.note_document(meeting_date=minutes_date.isoformat(), source_url=att_url)
                 try:
                     doc_id = insert_document(
@@ -400,6 +437,8 @@ def run(
     year_filter: int | None = None,
     recent_only: bool = False,
     run_id: str | None = None,
+    pilot: bool = False,
+    pilot_dates: tuple[str, ...] = (),
 ) -> SourceCheckResult:
     config = _default_config()
     scraper = BoardDocsScraper(config)
@@ -411,6 +450,7 @@ def run(
             recent_only=recent_only,
             dry_run=dry_run,
             year_filter=year_filter,
+            **({"pilot": True, "pilot_dates": pilot_dates} if pilot else {}),
         )
         return results[0]
     finally:

@@ -91,7 +91,7 @@ def _fetch(url: str, session: requests.Session) -> str:
     return resp.text
 
 
-def parse_document_links(html: str) -> list[dict]:
+def parse_document_links(html: str, *, pilot: bool = False) -> list[dict]:
     """
     Parse all agenda/minutes PDF links from the School Committee page.
 
@@ -118,7 +118,8 @@ def parse_document_links(html: str) -> list[dict]:
         seen_urls.add(url)
 
         title = a.get_text(" ", strip=True)
-        meeting_date = _parse_date(title) or _parse_date(url)
+        title_date, url_date = _parse_date(title), _parse_date(url)
+        meeting_date = title_date or url_date
         if not meeting_date:
             logger.debug("  No date — skipping: %s | %s", title[:60], url)
             continue
@@ -133,6 +134,11 @@ def parse_document_links(html: str) -> list[dict]:
                 "title": title,
                 "doc_type": "Meeting Packet",
                 "meeting_date": meeting_date,
+                **(
+                    {"conflicting_date": url_date}
+                    if pilot and title_date and url_date and title_date != url_date
+                    else {}
+                ),
             }
         )
 
@@ -150,6 +156,7 @@ def run(
     year_filter: int | None = None,
     recent_only: bool = False,
     run_id: str | None = None,
+    pilot: bool = False,
 ) -> SourceCheckResult:
     result = SourceCheckResult(
         run_id=run_id or make_run_id(),
@@ -167,14 +174,26 @@ def run(
     html = _fetch(LISTING_URL, session)
     time.sleep(0.5)
 
-    links = parse_document_links(html)
+    links = parse_document_links(html, pilot=pilot) if pilot else parse_document_links(html)
     logger.info("Found %d agenda/minutes PDF links total", len(links))
 
     if year_filter:
         links = [lnk for lnk in links if lnk["meeting_date"].year == year_filter]
         logger.info("  After year=%d filter: %d links", year_filter, len(links))
 
-    if recent_only and links:
+    if pilot:
+        for link in links:
+            if "conflicting_date" in link:
+                for day in (link["meeting_date"], link["conflicting_date"]):
+                    result.association_issues.setdefault(day.isoformat(), []).append(
+                        f"Title and filename identify different dates: {link['url']}"
+                    )
+        links = [
+            link
+            for link in links
+            if link["meeting_date"].isoformat() not in result.association_issues
+        ]
+    elif recent_only and links:
         most_recent = max(lnk["meeting_date"] for lnk in links)
         links = [lnk for lnk in links if lnk["meeting_date"] == most_recent]
         logger.info("recent_only=True — limiting to most recent meeting (%s)", most_recent)

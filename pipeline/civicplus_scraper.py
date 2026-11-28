@@ -22,6 +22,7 @@ import logging
 import re
 import sys
 import time
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -257,6 +258,7 @@ class CivicPlusScraper:
         body_filter: str | None = None,
         year_filter: int | None = None,
         recent_only: bool = False,
+        pilot: bool = False,
     ) -> None:
         self.db = db
         self.rate_limit_s = rate_limit_s
@@ -265,6 +267,8 @@ class CivicPlusScraper:
         self.body_filter = body_filter.lower() if body_filter else None
         self.year_filter = year_filter
         self.recent_only = recent_only
+        self.pilot = pilot
+        self.association_issues: dict[str, list[str]] = {}
         self.stats = ScraperStats()
         self._csrf_token: str | None = None
         self._last_request_time: float = 0.0
@@ -281,6 +285,12 @@ class CivicPlusScraper:
 
     def _body_for_meeting(self, meeting: MeetingRecord) -> str:
         if meeting.category_name in _SHARED_NOTICE_CATEGORIES:
+            if self.pilot:
+                return (
+                    resolve_body_from_title(meeting.agenda_title)
+                    or resolve_body_from_title(meeting.minutes_title)
+                    or meeting.category_name
+                )
             return resolve_body_from_title(meeting.agenda_title) or meeting.category_name
         return meeting.category_name
 
@@ -518,6 +528,17 @@ class CivicPlusScraper:
         )
 
         if url_already_fetched(self.db, doc_url):
+            if self.pilot:
+                existing = self.db.fetchone(
+                    "SELECT body_slug, meeting_date FROM documents WHERE source_url = ?", (doc_url,)
+                )
+                if existing != {
+                    "body_slug": body_slug,
+                    "meeting_date": meeting.meeting_date.isoformat(),
+                }:
+                    self.association_issues.setdefault(meeting.meeting_date.isoformat(), []).append(
+                        f"URL already has a conflicting meeting association: {doc_url}"
+                    )
             self._logger.debug("SKIP (already fetched): %s", doc_url)
             self.stats.documents_skipped_dedup += 1
             body_stats.documents_skipped += 1
@@ -575,10 +596,16 @@ class CivicPlusScraper:
         categories = self.parse_categories(index_html)
 
         if self.body_filter:
-            categories = [c for c in categories if self.body_filter in c.name.lower()]
+            categories = [
+                c
+                for c in categories
+                if self.body_filter in c.name.lower()
+                or (self.pilot and c.name in _SHARED_NOTICE_CATEGORIES)
+            ]
             self._logger.info("Body filter %r -> %d categories", self.body_filter, len(categories))
 
         current_year = date.today().year
+        pilot_meetings: list[MeetingRecord] = []
 
         for cat in categories:
             if self.recent_only:
@@ -604,13 +631,21 @@ class CivicPlusScraper:
                 except Exception as exc:
                     self._logger.error("Failed to fetch %s/%d: %s", cat.name, year, exc)
                     self.stats.errors.append(f"{cat.name}/{year}: {exc}")
-                    self._body_stats(cat.name).errors.append(f"{cat.name}/{year}: {exc}")
+                    report_body = self.body_filter_label if self.pilot else cat.name
+                    self._body_stats(report_body or cat.name).errors.append(
+                        f"{cat.name}/{year}: {exc}"
+                    )
                     continue
 
                 meetings = self.parse_meetings(year_html, cat.name)
                 self._logger.debug("  %s %d -> %d meetings", cat.name, year, len(meetings))
 
-                if self.recent_only and meetings:
+                if self.pilot:
+                    pilot_meetings.extend(
+                        m for m in meetings if self._matches_body_filter(self._body_for_meeting(m))
+                    )
+                    break
+                elif self.recent_only and meetings:
                     most_recent = max(m.meeting_date for m in meetings)
                     meetings = [m for m in meetings if m.meeting_date == most_recent]
                     self._logger.info(
@@ -635,7 +670,29 @@ class CivicPlusScraper:
                 if self.recent_only:
                     break  # only need current year for each category
 
+        if self.pilot:
+            self._import_pilot_meetings(pilot_meetings)
         return self.stats
+
+    def _import_pilot_meetings(self, meetings: list[MeetingRecord]) -> None:
+        grouped: dict[date, list[MeetingRecord]] = defaultdict(list)
+        for meeting in meetings:
+            grouped[meeting.meeting_date].append(meeting)
+        for day, records in grouped.items():
+            agendas = {m.agenda_url: m for m in records if m.agenda_url}
+            minutes = {m.minutes_url: m for m in records if m.minutes_url}
+            if len(agendas) > 1 or len(minutes) > 1:
+                self.association_issues[day.isoformat()] = [
+                    "Multiple same-day notices require association review: "
+                    + ", ".join(sorted(agendas.keys() | minutes.keys()))
+                ]
+                continue
+            self.stats.meetings_found += 1
+            self._body_stats(self._body_for_meeting(records[0])).meetings_found += 1
+            for url, record in agendas.items():
+                self._insert_record(record, "Agenda", url, record.agenda_title)
+            for url, record in minutes.items():
+                self._insert_record(record, "Minutes", url, record.minutes_title)
 
     def source_check_results(self, run_id: str | None = None) -> list[SourceCheckResult]:
         check_run_id = run_id or make_run_id()
@@ -661,6 +718,7 @@ class CivicPlusScraper:
                 errors=body_stats.errors.copy(),
                 latest_document_date=body_stats.latest_document_date,
                 latest_source_url=body_stats.latest_source_url,
+                association_issues=self.association_issues.copy() if self.pilot else {},
             )
             if self.stats.errors and not self.stats.body_stats:
                 result.errors.extend(self.stats.errors)

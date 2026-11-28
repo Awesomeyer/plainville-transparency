@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Corrections · Plainville Transparency{% endblock %}
+
+{% block content %}
+<div class="narrow-page">
+  <p class="section-kicker">Public accountability</p>
+  <h1>Corrections</h1>
+  <p class="dek">Meeting records should change when the official evidence shows they are wrong or incomplete.</p>
+
+  {% if meeting_id %}
+  <div class="reference-box"><span>Record referenced</span><strong>Meeting {{ meeting_id }}</strong></div>
+  {% endif %}
+
+  <section class="prose-card">
+    <h2>What to include</h2>
+    <ol>
+      <li>The meeting page URL and the exact text that needs review.</li>
+      <li>A link to the official agenda, minutes, packet, or recording.</li>
+      <li>A short explanation of what the source establishes.</li>
+    </ol>
+    <h2>What happens next</h2>
+    <p>A confirmed correction should update the record, explain the material change, and preserve its source trail.</p>
+    <div class="prototype-note">
+      {% if contact_email %}
+      <strong>Corrections contact</strong>
+      <p><a href="mailto:{{ contact_email }}">{{ contact_email }}</a></p>
+      <p>Reports are reviewed manually. This website does not collect submissions.</p>
+      {% else %}
+      <strong>Contact pending</strong>
+      <p>This preview does not collect or store submissions. A public contact channel must be selected before launch.</p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

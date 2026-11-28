@@ -1,0 +1,6 @@
+DROP TRIGGER public_sources_no_delete;
+DROP TRIGGER public_sources_no_update;
+DROP TRIGGER public_record_versions_no_delete;
+DROP TRIGGER public_record_versions_no_update;
+DROP INDEX idx_public_meeting_sources_source;
+DROP INDEX idx_public_record_versions_meeting_state;

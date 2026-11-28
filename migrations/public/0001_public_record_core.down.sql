@@ -1,0 +1,10 @@
+DROP TABLE public_record_topics;
+DROP TABLE topics;
+DELETE FROM public_record_versions WHERE supersedes_version_id IS NULL;
+DROP TABLE public_record_versions;
+DROP TABLE public_meeting_sources;
+DROP TABLE public_sources;
+DROP TABLE public_meeting_legacy_links;
+DROP TABLE public_meetings;
+DROP TABLE public_bodies;
+DROP TABLE schema_migrations;

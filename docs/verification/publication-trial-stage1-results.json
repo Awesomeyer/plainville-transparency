@@ -1,0 +1,20 @@
+{
+  "classification": "Closeout inspection of saved outputs; not reconstructed command capture",
+  "full_suite": {
+    "tests": 269,
+    "result": "OK",
+    "log": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3\\tmp\\stage1-full-suite-unsandboxed.log",
+    "sha256": "0b70ecd8c5d77e13041d0e5743ac7dc28cf863ba9c90b58de8e6b4c7f855fe45"
+  },
+  "proof": {
+    "directory": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3\\tmp\\automatic-publication-trial\\stage1-20261117-completion",
+    "cases": 20,
+    "verified_histories": 18,
+    "boards_qualified": []
+  },
+  "focused_tests": "32 passed in this conversation; unwrapped tool output",
+  "other_checks": "Ruff and diff checks passed in this conversation; unwrapped tool output",
+  "visual_qa": "Blocked by browser URL policy; not performed",
+  "decision": "Paused by Greg for product direction review; no automatic continuation",
+  "limits": "Synthetic checks do not prove factual accuracy; independent acceptance pending"
+}

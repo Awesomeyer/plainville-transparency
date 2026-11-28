@@ -34,10 +34,16 @@ def _run_civicplus_import(
     run_id: str,
     body_slug: str,
     recent_only: bool,
+    pilot: bool = False,
 ) -> list[SourceCheckResult]:
     db = get_db(db_path)
     try:
-        scraper = CivicPlusScraper(db=db, body_filter=body_slug, recent_only=recent_only)
+        scraper = CivicPlusScraper(
+            db=db,
+            body_filter=body_slug,
+            recent_only=recent_only,
+            **({"pilot": True} if pilot else {}),
+        )
         scraper.run()
         return [
             result
@@ -53,6 +59,8 @@ def run_source_import(
     db_path: str,
     bodies: Iterable[str] = IMPORTABLE_BODIES,
     recent_only: bool = True,
+    pilot: bool = False,
+    pilot_dates: tuple[str, ...] = (),
 ) -> list[SourceCheckResult]:
     requested = set(bodies)
     run_id = make_run_id()
@@ -64,6 +72,7 @@ def run_source_import(
                 db_path=db_path,
                 recent_only=recent_only,
                 run_id=run_id,
+                **({"pilot": True, "pilot_dates": pilot_dates} if pilot else {}),
             )
         results.append(result)
     if "King Philip School Committee" in requested:
@@ -72,6 +81,7 @@ def run_source_import(
                 db_path=db_path,
                 recent_only=recent_only,
                 run_id=run_id,
+                **({"pilot": True} if pilot else {}),
             )
         results.append(result)
     for body_slug in ("Select Board", "Planning Board"):
@@ -82,6 +92,7 @@ def run_source_import(
                     run_id=run_id,
                     body_slug=body_slug,
                     recent_only=recent_only,
+                    **({"pilot": True} if pilot else {}),
                 )
             )
 

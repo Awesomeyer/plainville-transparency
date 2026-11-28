@@ -13,27 +13,28 @@
 </nav>
 
 <!-- Heading -->
-<div class="mb-6">
+<header class="mb-6">
   <h1 class="text-2xl font-bold text-gray-900">{{ meeting.body_slug }}</h1>
   <p class="text-gray-600 mt-1">Meeting of {{ meeting.meeting_date }}</p>
-</div>
+  {% include "_meeting_agenda_links.html" %}
+</header>
 
-<!-- AI Summary -->
-{% if summary %}
-<div class="mb-6 bg-blue-50 border border-blue-200 rounded-lg p-4">
-  <div class="flex items-center gap-2 mb-2">
-    <span class="text-xs font-semibold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full uppercase tracking-wide">
-      AI Summary
-    </span>
-    <span class="text-xs text-blue-400">AI-generated</span>
-  </div>
-  <div class="text-sm text-gray-800 leading-relaxed prose prose-sm max-w-none">
-    {{ summary | md_to_html | safe }}
-  </div>
-  <p class="text-xs text-blue-400 mt-3">
-    AI-generated. May contain errors — refer to original documents below for authoritative information.
-  </p>
+<div class="record-warning" role="status">
+  {% if public_record_status == 'persistent-record-withdrawn' %}
+  <strong>Record withdrawn.</strong>
+  <span>Refer to the available official sources below.</span>
+  {% else %}
+  <strong>Record temporarily unavailable.</strong>
+  <span>Available official sources are listed below.</span>
+  {% endif %}
 </div>
+{% if history %}
+<section class="prose-card" aria-label="Publication history">
+  <h2>Publication history</h2>
+  {% for entry in history %}
+  <p>{{ entry.date[:10] }} (UTC) · {{ entry.action | capitalize }}{% if entry.note %}: {{ entry.note }}{% endif %}</p>
+  {% endfor %}
+</section>
 {% endif %}
 
 <!-- Documents -->
@@ -45,6 +46,7 @@
 {% if docs %}
 <div class="space-y-2">
   {% for doc in docs %}
+  {% set source_url = doc.source_url | safe_source_url %}
   <div class="bg-white border border-gray-200 rounded-lg px-4 py-3 flex items-start justify-between gap-4">
     <div class="min-w-0">
       <div class="flex items-center gap-2 flex-wrap">
@@ -63,8 +65,8 @@
         {{ doc.title or "Untitled document" }}
       </p>
     </div>
-    {% if doc.source_url %}
-    <a href="{{ doc.source_url }}"
+    {% if source_url %}
+    <a href="{{ source_url }}"
        target="_blank" rel="noopener"
        class="shrink-0 text-sm font-medium text-blue-700 hover:underline whitespace-nowrap">
       Open &nearr;
@@ -75,6 +77,18 @@
 </div>
 {% else %}
 <div class="text-gray-500 py-4">No documents available for this meeting.</div>
+{% endif %}
+
+{% if recordings %}
+<section class="prose-card" aria-label="Official recordings">
+  <h2>Official recordings</h2>
+  {% for recording in recordings %}
+  {% set source_url = recording.source_url | safe_source_url %}
+  {% if source_url %}
+  <p><a href="{{ source_url }}" target="_blank" rel="noopener noreferrer">{{ recording.title }} — Open official recording &#8599;</a></p>
+  {% endif %}
+  {% endfor %}
+</section>
 {% endif %}
 
 {% endblock %}

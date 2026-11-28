@@ -1,0 +1,150 @@
+{
+  "contract_version": "1.0.0",
+  "record_key": "plainville-school-committee:2026-09-03:regular",
+  "record_version": 1,
+  "meeting": {
+    "meeting_key": "plainville-school-committee:2026-09-03:regular",
+    "public_body_slug": "plainville-school-committee",
+    "private_body_key": "Plainville School Committee",
+    "body_name": "Plainville School Committee",
+    "meeting_date": "2026-09-03",
+    "session_label": "Regular Meeting followed by Executive Session",
+    "legacy_meeting_id": 177
+  },
+  "headline": "Handbook, school operations, and planning items were scheduled for review",
+  "overview": "The Plainville School Committee agenda scheduled reports on school operations and finances, several items marked for a vote, strategic-plan discussion, public comment, and an executive session. The available source does not establish whether any item was discussed, acted on, approved, or deferred.",
+  "important_items": [
+    {
+      "title": "Family and student handbook",
+      "detail": "Updates to the Family/Student Handbook were listed as a vote item.",
+      "citation_ids": ["agenda-11-a"]
+    },
+    {
+      "title": "Facilities, food services, and finances",
+      "detail": "The Business Administrator's report was scheduled to cover facilities, food services, and financials, with possible vote items.",
+      "citation_ids": ["agenda-8-a-d"]
+    },
+    {
+      "title": "Strategic plan and committee operations",
+      "detail": "The agenda listed a 2026–27 strategic-plan update and an update on onboarding new School Committee members.",
+      "citation_ids": ["agenda-11-b-c"]
+    },
+    {
+      "title": "Fundraisers and donations",
+      "detail": "PTO fundraiser approvals and a donations memo, including furniture donations, were listed as vote items.",
+      "citation_ids": ["agenda-11-d-e"]
+    }
+  ],
+  "decisions": {
+    "status": "not_established",
+    "summary": "An agenda identifies planned business but does not prove a decision occurred.",
+    "items": []
+  },
+  "votes": {
+    "status": "not_established",
+    "summary": "Several items were marked for a vote; no outcome or vote count is available.",
+    "items": []
+  },
+  "actions": {
+    "status": "not_established",
+    "summary": "The available agenda does not document completed or assigned follow-up work.",
+    "items": []
+  },
+  "topics": [
+    {"slug": "school-policy", "label": "School policy"},
+    {"slug": "school-operations", "label": "School operations"},
+    {"slug": "budget-and-finance", "label": "Budget and finance"},
+    {"slug": "strategic-planning", "label": "Strategic planning"}
+  ],
+  "caveats": [
+    "No minutes or recording for this meeting are linked in the current local source set.",
+    "The agenda also lists public comment and executive session, but it does not document what was said.",
+    "Items may have been reordered, deferred, or handled differently during the meeting."
+  ],
+  "citations": [
+    {
+      "citation_id": "agenda-11-a",
+      "source_key": "boarddocs-agenda-document-177",
+      "locator": "Agenda §11.A",
+      "supports": "Family/Student Handbook updates were scheduled as a vote item."
+    },
+    {
+      "citation_id": "agenda-8-a-d",
+      "source_key": "boarddocs-agenda-document-177",
+      "locator": "Agenda §8.A–D",
+      "supports": "Facilities, food services, and financial reporting were scheduled."
+    },
+    {
+      "citation_id": "agenda-11-b-c",
+      "source_key": "boarddocs-agenda-document-177",
+      "locator": "Agenda §11.B–C",
+      "supports": "Member onboarding and the 2026–27 strategic plan were scheduled."
+    },
+    {
+      "citation_id": "agenda-11-d-e",
+      "source_key": "boarddocs-agenda-document-177",
+      "locator": "Agenda §11.D–E",
+      "supports": "PTO fundraisers and donations were scheduled as vote items."
+    }
+  ],
+  "evidence_basis": {
+    "kind": "agenda",
+    "summary": "This record is based on the posted agenda and describes scheduled business only.",
+    "source_keys": ["boarddocs-agenda-document-177"],
+    "limitations": [
+      "A past meeting date does not establish that a scheduled item occurred.",
+      "No official post-meeting source is available in the current local source set."
+    ]
+  },
+  "completeness": {
+    "agenda": {
+      "status": "available",
+      "source_keys": ["boarddocs-agenda-document-177"],
+      "note": "Official agenda is available and fingerprinted."
+    },
+    "packet": {
+      "status": "not_separately_identified",
+      "source_keys": [],
+      "note": "No separate packet was identified in the current local source set."
+    },
+    "minutes": {
+      "status": "not_found",
+      "source_keys": [],
+      "note": "No minutes were found in the current local source set."
+    },
+    "recording": {
+      "status": "not_found",
+      "source_keys": [],
+      "note": "No recording was found in the current local source set."
+    }
+  },
+  "ai_disclosure": {
+    "assisted": true,
+    "label": "AI-assisted public record",
+    "note": "This record was prepared from the official agenda and checked against the cited sections. It may contain errors. Use the official source for authoritative details.",
+    "authoritative_source_required": true
+  },
+  "provenance": {
+    "prepared_at": "2026-09-05T16:30:00-04:00",
+    "prepared_by": "Plainville Transparency Phase 1 reviewed prototype",
+    "review_status": "reviewed",
+    "sources": [
+      {
+        "source_key": "boarddocs-agenda-document-177",
+        "origin": {
+          "origin_type": "document",
+          "document_id": 177
+        },
+        "source_kind": "agenda",
+        "title": "Regular Meeting followed by Executive Session",
+        "source_url": "https://go.boarddocs.com/ma/plainville/Board.nsf/Public?open&id=DWWSJX72FA0A",
+        "fingerprint_kind": "content_sha256",
+        "fingerprint_sha256": "44817d63be62150094ec48f7b08f1ee73f1a7951191f87c9de4b02453163e188",
+        "retrieved_at": "2026-08-30T04:35:09Z"
+      }
+    ],
+    "supersedes_record_version": null,
+    "supersession_reason": null
+  },
+  "publication_state": "validated"
+}

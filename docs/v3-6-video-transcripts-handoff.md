@@ -1,5 +1,8 @@
 # v3.6 Video Transcript Phase Handoff
 
+> Superseded handoff (2026-09-05). Phase 3 is complete, and ADR 002 now approves the bounded
+> automatic private digest path. Do not use the task below as current implementation scope.
+
 Paste the following into a new session after reviewing the referenced files.
 
 ```text

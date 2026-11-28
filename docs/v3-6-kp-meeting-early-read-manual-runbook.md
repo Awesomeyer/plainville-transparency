@@ -1,5 +1,9 @@
 # v3.6 KP Meeting Early Read Manual Runbook
 
+> Current-state note (2026-09-05): this remains the manual workflow for selected pilots.
+> ADR 002 separately approves bounded automatic sampling for new, non-baseline KP TelVue
+> videos in the sole user's private digest. Neither path permits public Early Reads.
+
 Status: manual internal workflow
 
 Date: 2026-07-07

@@ -1,5 +1,9 @@
 # ADR 001: v3.5 Hybrid Architecture
 
+> Current-state note (2026-09-05): the scheduler now checks for unsent private digest items
+> daily. ADR 003 adds a separate public meeting-record layer while preserving this private
+> product loop. Weekly/Sunday language below records the earlier product direction.
+
 ## Status
 
 Accepted for the next implementation pass.
@@ -136,4 +140,3 @@ Revisit this ADR if:
 - v2’s old tests reveal that the current v3 scrapers lost important source behavior.
 - The private digest cannot be made useful without a digest-first artifact architecture.
 - A clean v4 would demonstrably reduce complexity after source lessons are captured.
-

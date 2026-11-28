@@ -1,5 +1,10 @@
 # v3.6 Video Transcript and Early Read Verification/Risk Plan
 
+> Current-state note (2026-09-05): manual-pilot controls below still apply to manual work.
+> ADR 002 separately approves bounded automatic sampling for new, non-baseline KP TelVue
+> videos in the private digest. Public publication, full meetings, other bodies, and paid or
+> live transcription services remain outside the boundary.
+
 Date: 2026-07-13
 
 ## Verification Claims
@@ -12,7 +17,7 @@ Each implementation slice should state which claims it proves:
 4. Any sampled transcript is tied to an explicit time range.
 5. Early Read language distinguishes observation, inference, and uncertainty.
 6. Human review status is visible.
-7. v3.5 scheduler, digest, alerts, public site, and email behavior are unchanged.
+7. Behavior outside the approved private Early Read path is unchanged.
 
 ## Required Evidence for a Manual Pilot
 
@@ -46,13 +51,15 @@ page, retrieval time, and artifact manifest.
 
 ### Privacy and publication
 
-Keep raw transcripts and Early Reads in ignored local artifacts. Do not add them to the
-public site, email, or shared repository during the pilot.
+Keep raw transcripts and Early Reads in ignored local artifacts. Manual-pilot material must
+not enter email. Only the bounded ADR 002 path may add qualified Early Read notes to the
+private digest. No Early Read material may enter the public site or shared repository.
 
 ### Operational safety
 
-Keep transcription outside the daily scheduler. A failed or slow recording operation must
-not delay source checks, summaries, alerts, or digest delivery.
+Keep manual transcription outside the daily scheduler. The bounded ADR 002 path may run in
+the existing scheduler, but failure must preserve ordinary video-link delivery and must not
+prevent source checks, summaries, alerts, or digest delivery.
 
 ### Scope creep
 

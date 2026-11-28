@@ -12,7 +12,7 @@
       type="search"
       name="q"
       value="{{ q }}"
-      placeholder="Search documents and summaries..."
+      placeholder="Search official metadata and published records..."
       autofocus
       class="flex-1 border border-gray-300 rounded-lg px-4 py-2 text-sm
              focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
@@ -45,6 +45,7 @@
   <!-- Results list -->
   <div class="space-y-3">
     {% for r in results %}
+    {% set source_url = r.source_url | safe_source_url %}
     <div class="bg-white border border-gray-200 rounded-lg p-4 hover:border-blue-300 transition-colors">
       <div class="flex items-start justify-between gap-4">
         <div class="min-w-0 flex-1">
@@ -64,10 +65,11 @@
           <p class="text-sm font-medium text-gray-900 leading-snug">
             {{ r.title or "Untitled document" }}
           </p>
-          <!-- Summary snippet -->
-          {% if r.summary_text %}
+          {% if r.withdrawn %}<p class="text-xs">Record withdrawn; official document only.</p>{% endif %}
+          <!-- Published snippet -->
+          {% if r.published_snippet %}
             <p class="text-xs text-gray-500 mt-1 line-clamp-2 leading-relaxed">
-              {{ r.summary_text[:200] }}{% if r.summary_text | length > 200 %}…{% endif %}
+              {{ r.published_snippet[:200] }}{% if r.published_snippet | length > 200 %}…{% endif %}
             </p>
           {% endif %}
         </div>
@@ -79,8 +81,8 @@
               Meeting &rarr;
             </a>
           {% endif %}
-          {% if r.source_url %}
-            <a href="{{ r.source_url }}" target="_blank" rel="noopener"
+          {% if source_url %}
+            <a href="{{ source_url }}" target="_blank" rel="noopener noreferrer"
                class="text-xs text-gray-400 hover:text-blue-700 hover:underline whitespace-nowrap">
               Source &nearr;
             </a>
@@ -104,7 +106,7 @@
 {% else %}
   <!-- Empty state before search -->
   <div class="text-gray-500 py-4 text-sm">
-    Enter a search term above. You can search by document title, or by keywords from AI-generated summaries.
+    Enter a search term above. You can search by official metadata or current published records.
   </div>
 {% endif %}
 

@@ -1,0 +1,4 @@
+DROP TRIGGER public_record_actions_no_delete;
+DROP TRIGGER public_record_actions_no_update;
+DROP INDEX idx_public_record_actions_meeting;
+DROP TABLE public_record_actions;

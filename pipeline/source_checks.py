@@ -48,6 +48,8 @@ class SourceCheckResult:
     latest_document_date: str | None = None
     latest_source_url: str | None = None
     artifact_path: str | None = None
+    association_issues: dict[str, list[str]] = field(default_factory=dict)
+    coverage_gaps: dict[str, list[str]] = field(default_factory=dict)
 
     def finish(self, status: str | None = None) -> SourceCheckResult:
         self.finished_at = now_text()
