@@ -4,6 +4,7 @@ import json
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
+from unittest.mock import patch
 
 from pipeline.db import get_db, insert_document
 from pipeline.kp_daily import run_daily
@@ -128,19 +129,21 @@ class DailyFixture:
         self.mail.append(messages)
 
     def run(self, offset=0, **kwargs):
-        return run_daily(
-            self.source,
-            self.output,
-            start_date=self.start,
-            now=self.now + timedelta(days=offset),
-            importer=self.importer,
-            list_videos=lambda: self.videos,
-            fetch=write_pdf,
-            prepare=self.prepare,
-            run_model=kwargs.pop("run_model", self.model),
-            send=self.send,
-            **kwargs,
-        )
+        instant = self.now + timedelta(days=offset)
+        with patch("pipeline.terra_runner.utc_now", return_value=instant.isoformat()):
+            return run_daily(
+                self.source,
+                self.output,
+                start_date=self.start,
+                now=instant,
+                importer=self.importer,
+                list_videos=lambda: self.videos,
+                fetch=write_pdf,
+                prepare=self.prepare,
+                run_model=kwargs.pop("run_model", self.model),
+                send=self.send,
+                **kwargs,
+            )
 
     def state(self):
         return json.loads((self.output / "kp-daily-state.json").read_text(encoding="utf-8"))

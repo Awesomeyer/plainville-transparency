@@ -167,6 +167,19 @@ class KingPhilipParserTests(unittest.TestCase):
         self.assertTrue(kingphilip_scraper._is_meeting_doc("Approved Minutes"))
         self.assertFalse(kingphilip_scraper._is_meeting_doc("Budget Presentation"))
 
+    def test_malformed_year_does_not_create_2202_meeting(self):
+        self.assertIsNone(kingphilip_scraper._parse_date("September-23-22024-Agenda.pdf"))
+        links = kingphilip_scraper.parse_document_links(
+            '<a href="/September-23-22024-Agenda.pdf">September 23, 2024 Agenda</a>', pilot=True
+        )
+        self.assertEqual(links[0]["meeting_date"], date(2024, 9, 23))
+        self.assertNotIn("conflicting_date", links[0])
+
+    def test_pilot_excludes_sick_bank_before_date_conflict(self):
+        html = '<a href="/Sick-Bank-Meeting-Unit-A-October-15-2026.pdf">October 19, 2026 Agenda</a>'
+        self.assertEqual(kingphilip_scraper.parse_document_links(html, pilot=True), [])
+        self.assertEqual(len(kingphilip_scraper.parse_document_links(html)), 1)
+
     def test_parse_document_links_filters_and_normalizes_kp_pdfs(self) -> None:
         html = """
         <html><body>

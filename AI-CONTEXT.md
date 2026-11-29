@@ -7,6 +7,32 @@ See README.md for full command reference and architecture details.
 
 ## Current phase
 
+### November 29 first discovery run and alert correction
+
+The persisted November 29 daily report completed discovery (215 documents, 10 recordings),
+with no generation jobs, processing failures or deferrals. It sent six date-conflict notices.
+The task's latest inspected invocation returned 0; ordinary 08:00 execution is not established.
+The alerts exposed sick-bank scope leakage, a five-digit year partially parsed as 2202,
+and pre-existing archive conflicts treated as current work. Local corrections exclude explicit
+non-full-committee sources in pilot parsing, require complete four-digit years, and baseline
+old association conflicts while retaining current/pilot and newly discovered conflict alerts.
+See `docs/verification/kp-discovery-alert-correction-2026-11-29.md`.
+No forced pipeline run or state/database changes were performed. Next: inspect the next
+daily report after the correction; fresh unattended generation/transcription remains unverified.
+
+### November 28 Phase 3 task activated
+
+Greg approved activation with coverage starting November 28 and one marked failure-email
+test. `King Philip Meeting Pages` is registered and Ready for 08:00 Eastern daily plus
+current-user logon catch-up; the next scheduled run is November 29 at 08:00 Eastern.
+It uses the approved preview `tmp/direct-publication-preview/phase1-real-kp-20261125`
+and its bound source `tmp/phase1-real-kp-source.db`. The source and preview databases
+and current page/settings were backed up before activation. No immediate processing run
+was started. The test email was submitted successfully, and Greg confirmed mailbox receipt
+on November 28. See `docs/phase3-activation-preflight-2026-11-28.md`. Next: verify the
+first scheduled run/report. Successful unattended processing is not yet observed.
+The task requires the user to be signed in. Public release and narrow-screen QA remain separate.
+
 ### November 28 Phase 3 local acceptance
 
 The Phase 3 plan and implementation are committed in `2444b88`. Daily-workflow fixture

@@ -10,6 +10,7 @@ import sqlite3
 import uuid
 from collections import defaultdict
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -252,6 +253,31 @@ class DailyRun:
 def _discover(run, db, path, importer, list_videos):
     try:
         (result,) = importer(db_path=str(path), bodies=(BODY_SLUG,), pilot=True)
+        # Archive conflicts already present at activation are not current work.
+        # Retain new conflicts even when they concern an older meeting.
+        baseline = run.state.get("association_baseline")
+        observed = sorted(
+            {issue for issues in result.association_issues.values() for issue in issues}
+        )
+        pilot_days = {
+            row["meeting_date"]
+            for row in db.fetchall(
+                "SELECT id, meeting_date FROM meetings WHERE body_slug = ?", (BODY_SLUG,)
+            )
+            if row["id"] in run.pilot_ids
+        }
+        result = replace(
+            result,
+            association_issues={
+                day: issues
+                for day, issues in result.association_issues.items()
+                if day >= run.start.isoformat()
+                or day in pilot_days
+                or (baseline is not None and any(issue not in baseline for issue in issues))
+            },
+        )
+        if baseline is None and result.status == "success" and result.documents_found:
+            run.state["association_baseline"] = observed
         if result.association_issues:
             run.state["document_associations"].update(result.association_issues)
             for day, issues in result.association_issues.items():

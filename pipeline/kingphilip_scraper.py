@@ -50,13 +50,13 @@ SCRAPER_NAME = "kingphilip_scraper"
 
 _DATE_RE = re.compile(
     r"(January|February|March|April|May|June|July|August|"
-    r"September|October|November|December)\s+(\d{1,2}),?\s+(\d{4})",
+    r"September|October|November|December)\s+(\d{1,2}),?\s+(\d{4})(?!\d)",
     re.IGNORECASE,
 )
 
 _FILENAME_DATE_RE = re.compile(
     r"(January|February|March|April|May|June|July|August|"
-    r"September|October|November|December)-(\d{1,2})-(\d{4})",
+    r"September|October|November|December)-(\d{1,2})-(\d{4})(?!\d)",
     re.IGNORECASE,
 )
 
@@ -118,6 +118,10 @@ def parse_document_links(html: str, *, pilot: bool = False) -> list[dict]:
         seen_urls.add(url)
 
         title = a.get_text(" ", strip=True)
+        if pilot and re.search(
+            r"\bsub[\s-]*committee\b|\bsick[\s-]*bank\b", f"{title} {url}", re.I
+        ):
+            continue
         title_date, url_date = _parse_date(title), _parse_date(url)
         meeting_date = title_date or url_date
         if not meeting_date:

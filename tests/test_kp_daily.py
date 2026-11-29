@@ -150,6 +150,52 @@ class DailyTests(unittest.TestCase):
         self.assertEqual(len(f.mail), 1)
         self.assertFalse(f.calls)
 
+    def test_archive_conflicts_are_baselined_but_new_older_conflicts_alert(self):
+        from pipeline.source_checks import SourceCheckResult
+
+        f = self.f
+        issues = {"2025-08-25": ["Wrong filename: https://www.kingphilip.org/old.pdf"]}
+        f.importer = lambda **kwargs: [
+            SourceCheckResult(
+                "fixture",
+                "fixture",
+                "fixture",
+                "King Philip School Committee",
+                documents_found=1,
+                association_issues=issues,
+            )
+        ]
+        self.assertFalse(f.run()["held"])
+        issues["2025-04-25"] = issues["2025-08-25"]
+        self.assertFalse(f.run(1)["held"])
+        issues["2025-09-01"] = ["New conflict: https://www.kingphilip.org/new.pdf"]
+        report = f.run(2)
+        self.assertEqual(list(report["held"]), ["meeting:2025-09-01"])
+        self.assertEqual(len(f.mail), 1)
+
+    def test_old_selected_pilot_conflicts_still_alert(self):
+        from pipeline.source_checks import SourceCheckResult
+
+        f = self.f
+        f.document("2026-10-19")
+        f.run()
+        # The preview retains selected pilot IDs independently of the daily start date.
+        pilot = f.output / "pilot.json"
+        settings = json.loads(pilot.read_text())
+        settings["pilot_ids"] = [1]
+        atomic_json(pilot, settings)
+        f.importer = lambda **kwargs: [
+            SourceCheckResult(
+                "fixture",
+                "fixture",
+                "fixture",
+                "King Philip School Committee",
+                documents_found=1,
+                association_issues={"2026-10-19": ["Pilot conflict URL"]},
+            )
+        ]
+        self.assertTrue(f.run(2)["held"])
+
     def test_ambiguity_and_subcommittee_leave_existing_page_unchanged(self):
         f = self.f
         f.document("2026-11-29")

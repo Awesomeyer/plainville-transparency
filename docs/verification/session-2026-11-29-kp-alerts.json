@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "captureId": "8de33aba-0879-4859-983c-aab2e61e1250",
+  "repo": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+  "startedUtc": "2026-11-29T16:18:42.9421501+00:00",
+  "baseline": {
+    "observedUtc": "2026-11-29T16:18:42.9609441+00:00",
+    "root": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "rev-parse",
+        "--show-toplevel"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T16:18:42.9852564+00:00",
+      "finishedUtc": "2026-11-29T16:18:43.1513650+00:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "C:/Users/wehme/Dev/plainville-transparency-v3\n",
+      "stderr": ""
+    },
+    "head": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "rev-parse",
+        "--verify",
+        "HEAD"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T16:18:43.1591113+00:00",
+      "finishedUtc": "2026-11-29T16:18:43.2703003+00:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "2525e17c966976f5170c0636157f7c6328422317\n",
+      "stderr": ""
+    },
+    "branch": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "symbolic-ref",
+        "--quiet",
+        "--short",
+        "HEAD"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T16:18:43.2706137+00:00",
+      "finishedUtc": "2026-11-29T16:18:43.3569647+00:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "main\n",
+      "stderr": ""
+    },
+    "status": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T16:18:43.3573821+00:00",
+      "finishedUtc": "2026-11-29T16:18:43.5436805+00:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": " M AI-CONTEXT.md\n M docs/verification/session-2026-11-28-phase3-acceptance.json\n?? docs/phase3-activation-preflight-2026-11-28.md\n",
+      "stderr": ""
+    },
+    "unstaged": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "diff",
+        "--stat"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T16:18:43.5441851+00:00",
+      "finishedUtc": "2026-11-29T16:18:43.8383475+00:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": " AI-CONTEXT.md                                      |  13 ++\n .../session-2026-11-28-phase3-acceptance.json      | 147 ++++++++++++++++++++-\n 2 files changed, 157 insertions(+), 3 deletions(-)\n",
+      "stderr": ""
+    },
+    "staged": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "diff",
+        "--cached",
+        "--stat"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T16:18:43.8390093+00:00",
+      "finishedUtc": "2026-11-29T16:18:43.9528840+00:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "",
+      "stderr": ""
+    }
+  },
+  "commands": [],
+  "notes": [],
+  "snapshots": []
+}
