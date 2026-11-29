@@ -3,20 +3,23 @@
 from __future__ import annotations
 
 import argparse
-import html
+import sqlite3
+from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 
 from api.automatic_summary import (
     BASE,
+    EASTERN,
     load_snapshot,
     preview_location,
     render_snapshot,
-    snapshot_index,
 )
+from api.kp_pages import BODY, OFFICIAL_LISTING, catalog
 
 
 def create_app(directory):
@@ -28,6 +31,18 @@ def create_app(directory):
         openapi_url=None,
     )
     app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+    templates = Jinja2Templates(directory=str(BASE / "templates"))
+
+    def entries():
+        try:
+            return catalog(directory)
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            raise HTTPException(503, "Meeting information is temporarily unavailable") from exc
+
+    def page(request, template, **context):
+        return templates.TemplateResponse(
+            request, template, {"body": BODY, "official_listing": OFFICIAL_LISTING, **context}
+        )
 
     @app.middleware("http")
     async def private_response(request, call_next):
@@ -37,46 +52,55 @@ def create_app(directory):
         return response
 
     @app.get("/", response_class=HTMLResponse)
-    async def index():
-        items = "".join(
-            f'<li><a href="/meetings/{s.meeting_id}">{html.escape(s.body)} · '
-            f"{s.meeting_date}</a></li>"
-            for s in snapshot_index(directory)
+    async def index(request: Request):
+        today = datetime.now(EASTERN).date().isoformat()
+        items = list(entries().values())
+        upcoming = sorted(
+            (item for item in items if item["day"] >= today),
+            key=lambda item: (item["day"], item["id"]),
         )
-        return f"<h1>Private automatic-publication preview</h1><ul>{items}</ul>"
+        recent = sorted(
+            (item for item in items if item["day"] < today and item["snapshot"]),
+            key=lambda item: (item["day"], item["id"]),
+            reverse=True,
+        )
+        return page(request, "kp_home.html", upcoming=upcoming[:6], recent=recent[:12])
 
     @app.get("/meetings/{meeting_id}", response_class=HTMLResponse)
-    async def meeting(meeting_id: int):
+    async def meeting(meeting_id: int, request: Request):
         try:
             snapshot = load_snapshot(directory, meeting_id)
         except FileNotFoundError as exc:
-            raise HTTPException(404, "No local summary for this meeting") from exc
+            item = entries().get(meeting_id)
+            if item is None:
+                raise HTTPException(404, "No local information for this meeting") from exc
+            return page(request, "kp_pending_meeting.html", meeting=item)
         except (ValueError, OSError) as exc:
             raise HTTPException(503, "Local snapshot cannot be read") from exc
+        if snapshot.body != BODY:
+            raise HTTPException(404, "No King Philip information for this meeting")
         return render_snapshot(snapshot)
 
     @app.get("/search", response_class=HTMLResponse)
-    async def search(q: str = ""):
+    async def search(request: Request, q: str = ""):
         term = q.strip().casefold()
         matches = [
-            s
-            for s in snapshot_index(directory)
-            if term and term in f"{s.body} {s.meeting_date} {s.summary_text}".casefold()
+            item
+            for item in entries().values()
+            if term
+            and term
+            in (
+                f"{BODY} {item['day']} "
+                + (item["snapshot"].summary_text if item["snapshot"] else "")
+            ).casefold()
         ]
-        links = "".join(
-            f'<li><a href="/meetings/{s.meeting_id}">{html.escape(s.body)} · '
-            f"{s.meeting_date}</a></li>"
-            for s in matches
-        )
-        return (
-            "<h1>Search local summaries</h1><form><label>Search "
-            f'<input name="q" value="{html.escape(q, quote=True)}"></label>'
-            f"<button>Search</button></form><ul>{links}</ul>"
-        )
+        matches.sort(key=lambda item: (item["day"], item["id"]), reverse=True)
+        return page(request, "kp_search.html", q=q, matches=matches)
 
     @app.get("/corrections", response_class=HTMLResponse)
-    async def corrections():
-        return "<h1>Private preview</h1><p>This local example collects no submissions.</p>"
+    async def corrections(request: Request, meeting: int | None = None):
+        item = entries().get(meeting) if meeting is not None else None
+        return page(request, "kp_corrections.html", meeting=item)
 
     return app
 

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ meeting.label }} · King Philip meeting{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Meetings</a><span aria-hidden="true">/</span><span>{{ meeting.label }}</span></nav>
+<article class="narrow-page">
+  <p class="eyebrow">King Philip School Committee</p><h1>{{ meeting.label }}</h1>
+  <section class="prose-card"><h2>Summary pending</h2><p>Official meeting materials are available below. A generated summary is not available yet.</p></section>
+  <section class="prose-card"><h2>Official sources</h2><ul>{% for source in meeting.sources %}<li><a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.title }}</a></li>{% endfor %}</ul></section>
+  <a href="/corrections?meeting={{ meeting.id }}">Report a correction</a>
+</article>
+{% endblock %}

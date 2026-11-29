@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "captureId": "a6387938-d971-48f6-8dff-ef3a7fc65cdc",
+  "repo": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+  "startedUtc": "2026-11-29T13:57:53.1621813-05:00",
+  "baseline": {
+    "observedUtc": "2026-11-29T13:57:53.1714128-05:00",
+    "root": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "rev-parse",
+        "--show-toplevel"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T13:57:53.1812432-05:00",
+      "finishedUtc": "2026-11-29T13:57:53.2385063-05:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "C:/Users/wehme/Dev/plainville-transparency-v3\n",
+      "stderr": ""
+    },
+    "head": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "rev-parse",
+        "--verify",
+        "HEAD"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T13:57:53.2399493-05:00",
+      "finishedUtc": "2026-11-29T13:57:53.2747973-05:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "d738338e48010202e984256ffb54e293f54e21cd\n",
+      "stderr": ""
+    },
+    "branch": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "symbolic-ref",
+        "--quiet",
+        "--short",
+        "HEAD"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T13:57:53.2749762-05:00",
+      "finishedUtc": "2026-11-29T13:57:53.3140137-05:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "main\n",
+      "stderr": ""
+    },
+    "status": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T13:57:53.3141947-05:00",
+      "finishedUtc": "2026-11-29T13:57:53.3588015-05:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": " M AI-CONTEXT.md\n",
+      "stderr": ""
+    },
+    "unstaged": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "diff",
+        "--stat"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T13:57:53.3589724-05:00",
+      "finishedUtc": "2026-11-29T13:57:53.4088452-05:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": " AI-CONTEXT.md | 13 +++++++++++++\n 1 file changed, 13 insertions(+)\n",
+      "stderr": ""
+    },
+    "staged": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "diff",
+        "--cached",
+        "--stat"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T13:57:53.4090304-05:00",
+      "finishedUtc": "2026-11-29T13:57:53.4463623-05:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "",
+      "stderr": ""
+    }
+  },
+  "commands": [
+    {
+      "executable": "git",
+      "arguments": [
+        "diff",
+        "--check"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T19:03:00.0271976+00:00",
+      "finishedUtc": "2026-11-29T19:03:00.1018133+00:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "",
+      "stderr": "warning: in the working copy of 'api/automatic_summary.py', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'api/local_automatic_preview.py', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'api/static/site.css', LF will be replaced by CRLF the next time Git touches it\n",
+      "id": "command-1",
+      "retryOf": "",
+      "stdoutTruncated": false,
+      "stderrTruncated": false
+    }
+  ],
+  "notes": [],
+  "snapshots": []
+}

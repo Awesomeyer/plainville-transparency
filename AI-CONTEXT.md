@@ -7,6 +7,53 @@ See README.md for full command reference and architecture details.
 
 ## Current phase
 
+### November 29 daily output connected to the private Site
+
+The existing Windows daily runner now sends saved reader pages to the owner-private Site
+after successful local processing. A protected Worker updates one R2 reader-bundle object
+atomically; no database, second processing task or model call is added. Service/upload
+access is Windows current-user encrypted, and was verified through a fresh Task Scheduler
+invocation (result 0, unchanged content hash matched hosted readback). Publishing is enabled
+by `hosted-site.json` in the active preview. Next ordinary run: November 30 at 08:00 Eastern.
+See `docs/chatgpt-sites-hosting.md` and `docs/verification/kp-sites-updater-2026-11-29.md`.
+Prior notes saying hosted updates are not connected are superseded. Public access, correction
+email selection, phone QA and logging remain deferred. Parent-repo changes are uncommitted.
+
+### November 29 ChatGPT Sites private preview deployed
+
+Greg chose ChatGPT Sites hosting. The owner-only private preview is deployed at
+https://plainville-kp-meetings.wehmeyer-greg.chatgpt.site . See `docs/chatgpt-sites-hosting.md`
+for the exact Site/version/deployment identity and separate `sites/kp-preview` checkout.
+Reuse that Site for updates. `scripts/export_kp_site.py` packages reader pages and prepared
+coverage without local databases/transcripts; static browser search/correction context works.
+Native deployment succeeded; browser access reached the expected sign-in gate.
+The Windows daily job is not connected to hosted updates yet. Next hosting slice: connect
+the existing local output to this Site. Public release, phone QA and logging remain deferred.
+
+### November 29 KP resident pages built locally
+
+The automatic preview now has a styled KP homepage with upcoming meetings and recent
+coverage, navigation to existing `/meetings/{id}` snapshots, pending-summary source pages,
+styled search and a correction page carrying meeting context. The correction email address
+is left unconfigured for Greg to choose; the preview collects no reports. Current saved
+data has no upcoming full-committee meetings, so the real homepage shows an empty state;
+fixture tests cover populated upcoming dates. See `docs/kp-pages-local-runbook.md`.
+All 362 tests passed, with desktop inspection of the real homepage/meeting/correction pages.
+This is local-only work, uncommitted; public deployment, phone QA and logging remain deferred.
+
+### November 29 narrow-screen QA remains deferred
+
+Greg reaffirmed that phone readability/narrow-screen QA remains deferred. Do not propose
+or perform it as work to fill the wait for the next scheduled run. The next operational
+check remains the November 30 daily run.
+
+### November 29 runner logging deferred
+
+Greg deferred durable logs for the new King Philip scheduled runner: this is a hobby
+project, and Task Scheduler results plus the existing processing report are sufficient
+for now. Reconsider logging only if an actual failure proves difficult to diagnose.
+The next action remains checking the November 30 daily run; do not add logging as a prerequisite.
+
 ### November 29 first discovery run and alert correction
 
 The persisted November 29 daily report completed discovery (215 documents, 10 recordings),

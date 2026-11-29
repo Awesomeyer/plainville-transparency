@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}King Philip meetings · Plainville Transparency{% endblock %}
+{% block content %}
+<p class="reference-box">Private local preview · Public launch is still being prepared.</p>
+<header class="kp-hero">
+  <p class="eyebrow">Serving Plainville, Norfolk &amp; Wrentham</p>
+  <h1>Follow the decisions<br>shaping King Philip schools.</h1>
+  <p class="dek">Understand what’s coming before the School Committee and catch up on what happened, with summaries linked to the official documents and recordings.</p>
+  <a href="{{ official_listing }}" target="_blank" rel="noopener noreferrer">Official committee agendas and minutes <span aria-hidden="true">↗</span></a>
+</header>
+<section class="kp-section" aria-labelledby="upcoming-heading">
+  <div class="kp-section-heading"><h2 id="upcoming-heading">Upcoming meetings</h2><span>Nearest dates first</span></div>
+  {% if upcoming %}
+    {% with meetings=upcoming %}{% include "_kp_meeting_cards.html" %}{% endwith %}
+  {% else %}
+  <div class="kp-empty"><p>No upcoming meetings are listed in the available sources yet.</p><a href="{{ official_listing }}">Check the official meeting notices</a></div>
+  {% endif %}
+</section>
+<section class="kp-section" aria-labelledby="recent-heading">
+  <div class="kp-section-heading"><h2 id="recent-heading">Recent coverage</h2><a href="/search">Find a meeting</a></div>
+  {% if recent %}
+    {% with meetings=recent %}{% include "_kp_meeting_cards.html" %}{% endwith %}
+  {% else %}<div class="kp-empty"><p>Meeting summaries will appear here as coverage becomes available.</p></div>{% endif %}
+</section>
+<aside class="kp-about"><h2>A starting point for following local decisions</h2><p>This independent project currently covers the King Philip School Committee. Summaries are AI-generated and may contain errors. The official sources remain authoritative.</p><a href="/corrections">How to report a correction</a></aside>
+{% endblock %}

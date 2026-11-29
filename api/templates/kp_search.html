@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Find a King Philip meeting · Plainville Transparency{% endblock %}
+{% block content %}
+<header class="kp-hero"><p class="eyebrow">King Philip School Committee</p><h1>Find a meeting</h1><p>Search the available meeting dates and generated coverage.</p>
+<form action="/search" method="get"><label class="sr-only" for="meeting-search">Search meetings</label><input id="meeting-search" type="search" name="q" value="{{ q }}" placeholder="Date or topic"><button type="submit">Search</button></form></header>
+{% if q.strip() %}<section class="kp-section"><h2>Search results</h2>{% if matches %}{% with meetings=matches %}{% include "_kp_meeting_cards.html" %}{% endwith %}{% else %}<p>No meetings match “{{ q }}”. Try a date or another topic.</p>{% endif %}</section>{% endif %}
+{% endblock %}

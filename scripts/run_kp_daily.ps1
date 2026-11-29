@@ -23,6 +23,16 @@ try {
     if ($SendAlerts) { $runArgs += '--send-alerts' }
     & $PythonPath @runArgs
     $resultCode = $LASTEXITCODE
+    # Publishing reuses saved output and does not start another processing job.
+    $publishConfig = Join-Path $OutputDirectory 'hosted-site.json'
+    if ($resultCode -eq 0 -and (Test-Path -LiteralPath $publishConfig -PathType Leaf)) {
+        $config = Get-Content -LiteralPath $publishConfig -Raw | ConvertFrom-Json
+        if ($config.enabled -eq $true) {
+            & (Join-Path $PSScriptRoot 'publish_kp_site.ps1') `
+                -OutputDirectory $OutputDirectory -PythonPath $PythonPath
+            $resultCode = $LASTEXITCODE
+        }
+    }
 }
 finally {
     $env:PYTHONPATH = $previousPythonPath

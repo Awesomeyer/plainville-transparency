@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "captureId": "6bc5c831-49d0-4209-97d6-fb3556300abf",
+  "repo": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+  "startedUtc": "2026-11-29T14:19:41.5311932-05:00",
+  "baseline": {
+    "observedUtc": "2026-11-29T14:19:41.5392861-05:00",
+    "root": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "rev-parse",
+        "--show-toplevel"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T14:19:41.5499458-05:00",
+      "finishedUtc": "2026-11-29T14:19:41.616479-05:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "C:/Users/wehme/Dev/plainville-transparency-v3\n",
+      "stderr": ""
+    },
+    "head": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "rev-parse",
+        "--verify",
+        "HEAD"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T14:19:41.6182517-05:00",
+      "finishedUtc": "2026-11-29T14:19:41.6547399-05:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "d738338e48010202e984256ffb54e293f54e21cd\n",
+      "stderr": ""
+    },
+    "branch": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "symbolic-ref",
+        "--quiet",
+        "--short",
+        "HEAD"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T14:19:41.6549935-05:00",
+      "finishedUtc": "2026-11-29T14:19:41.6880567-05:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "main\n",
+      "stderr": ""
+    },
+    "status": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T14:19:41.6882331-05:00",
+      "finishedUtc": "2026-11-29T14:19:41.729135-05:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": " M .gitignore\n M AI-CONTEXT.md\n M api/automatic_summary.py\n M api/local_automatic_preview.py\n M api/static/site.css\n?? api/kp_pages.py\n?? api/static/kp-hosted.js\n?? api/templates/_kp_meeting_cards.html\n?? api/templates/kp_corrections.html\n?? api/templates/kp_home.html\n?? api/templates/kp_pending_meeting.html\n?? api/templates/kp_search.html\n?? docs/chatgpt-sites-hosting.md\n?? docs/kp-pages-local-runbook.md\n?? docs/verification/session-2026-11-29-kp-pages.json\n?? docs/verification/session-2026-11-29-sites.json\n?? scripts/export_kp_site.py\n?? tests/test_kp_pages.py\n?? tests/test_kp_static_export.py\n",
+      "stderr": ""
+    },
+    "unstaged": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "diff",
+        "--stat"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T14:19:41.7293252-05:00",
+      "finishedUtc": "2026-11-29T14:19:41.7833264-05:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": " .gitignore                     |  1 +\n AI-CONTEXT.md                  | 35 +++++++++++++++++++\n api/automatic_summary.py       |  2 +-\n api/local_automatic_preview.py | 78 +++++++++++++++++++++++++++---------------\n api/static/site.css            | 22 ++++++++++++\n 5 files changed, 110 insertions(+), 28 deletions(-)\n",
+      "stderr": "warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'api/automatic_summary.py', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'api/local_automatic_preview.py', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'api/static/site.css', LF will be replaced by CRLF the next time Git touches it\n"
+    },
+    "staged": {
+      "executable": "git",
+      "arguments": [
+        "-C",
+        "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+        "diff",
+        "--cached",
+        "--stat"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T14:19:41.7835041-05:00",
+      "finishedUtc": "2026-11-29T14:19:41.8225501-05:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "",
+      "stderr": ""
+    }
+  },
+  "commands": [
+    {
+      "executable": "git",
+      "arguments": [
+        "diff",
+        "--check"
+      ],
+      "cwd": "C:\\Users\\wehme\\Dev\\plainville-transparency-v3",
+      "startedUtc": "2026-11-29T19:31:21.8393548+00:00",
+      "finishedUtc": "2026-11-29T19:31:21.9211966+00:00",
+      "exitCode": 0,
+      "launchError": null,
+      "stdout": "",
+      "stderr": "warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'api/automatic_summary.py', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'api/local_automatic_preview.py', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'api/static/site.css', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'scripts/run_kp_daily.ps1', LF will be replaced by CRLF the next time Git touches it\n",
+      "id": "command-1",
+      "retryOf": "",
+      "stdoutTruncated": false,
+      "stderrTruncated": false
+    }
+  ],
+  "notes": [],
+  "snapshots": []
+}

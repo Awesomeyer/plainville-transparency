@@ -1,0 +1,15 @@
+<div class="kp-meeting-list">
+{% for meeting in meetings %}
+<article class="kp-meeting-card">
+  <div>
+    <span class="kp-status">{{ meeting.status }}</span>
+    <h3><a href="{{ meeting.url }}">{{ meeting.label }}</a></h3>
+    <p>King Philip School Committee</p>
+  </div>
+  <div class="kp-meeting-card__action">
+    {% if meeting.updated %}<p>Updated {{ meeting.updated }}</p>{% endif %}
+    <a href="{{ meeting.url }}">{{ 'Read coverage' if meeting.snapshot else 'View meeting sources' }} <span aria-hidden="true">→</span></a>
+  </div>
+</article>
+{% endfor %}
+</div>

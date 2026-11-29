@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Report a correction · Plainville Transparency{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Meetings</a><span aria-hidden="true">/</span><span>Corrections</span></nav>
+<article class="narrow-page">
+  <p class="eyebrow">Help improve the coverage</p><h1>Report a correction</h1>
+  <p class="dek">Summaries may misstate a name, number, decision or other detail. A clear report helps us investigate and correct the page.</p>
+  {% if meeting %}<div class="reference-box"><strong>Meeting: {{ meeting.label }}</strong><a href="{{ meeting.url }}">Return to this meeting</a></div>{% endif %}
+  <section class="prose-card"><h2>What to include</h2><ol><li>The meeting page’s web address.{% if meeting %} For this meeting: <code>{{ request.url_for('meeting', meeting_id=meeting.id) }}</code>{% endif %}</li><li>The sentence or figure you believe is wrong, and the correction you suggest.</li><li>A link to the official source, with the PDF page or recording timestamp when available.</li></ol><p>You do not need to write a formal complaint. A short explanation with a source is enough.</p></section>
+  <section class="prose-card"><h2>Contact available at launch</h2><p>The project’s correction email address will be added before public launch. This private preview does not collect or send reports.</p></section>
+  <section class="prose-card"><h2>What happens after a report</h2><p>The project owner reviews the report and its sources. A substantive correction will include a correction note, with the previous version retained.</p><p>This is an independent civic project. Questions for the School Committee itself should go through the <a href="{{ official_listing }}">official district website</a>.</p></section>
+</article>
+{% endblock %}

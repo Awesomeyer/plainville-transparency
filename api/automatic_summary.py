@@ -252,7 +252,7 @@ def render_snapshot(snapshot, *, stylesheet="/static/site.css"):
         "generated_label": "AI-generated",
         "generated_note": "Automatically published without a separate factual verification "
         "or human approval. May contain errors; this is not official minutes.",
-        "corrections_url": "/corrections",
+        "corrections_url": f"/corrections?meeting={snapshot.meeting_id}",
     }
     env = Environment(
         loader=FileSystemLoader(BASE / "templates"), autoescape=select_autoescape(("html", "xml"))
