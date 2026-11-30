@@ -125,7 +125,14 @@ def download_pdf(url, target):
             timeout = max(0.1, min(15, deadline - time.monotonic()))
             if time.monotonic() >= deadline:
                 raise TimeoutError("Document download time limit reached")
-            with http.get(url, stream=True, allow_redirects=False, timeout=timeout) as response:
+            headers = {}
+            if urlsplit(url).hostname == "www.kingphilip.org":
+                headers["User-Agent"] = (
+                    "PlainvilleTransparencyBot/1.0 (civic transparency project; contact: see site)"
+                )
+            with http.get(
+                url, headers=headers, stream=True, allow_redirects=False, timeout=timeout
+            ) as response:
                 if response.is_redirect:
                     url = urljoin(url, response.headers["Location"])
                     continue

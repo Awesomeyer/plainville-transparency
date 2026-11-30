@@ -344,3 +344,20 @@ class DocumentPipelineTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "outside approved"):
                 download_pdf(SELECT_URL, self.output / "saved.pdf")
         session.get.assert_called_once()
+
+    def test_download_sends_kp_identity_only_to_kp_host(self):
+        response = Mock(is_redirect=False, status_code=200, headers={})
+        response.iter_content.return_value = [b"%PDF-fixture"]
+        session = Mock()
+        session.get.return_value.__enter__ = Mock(return_value=response)
+        session.get.return_value.__exit__ = Mock(return_value=False)
+        self.output.mkdir()
+        with patch("pipeline.local_document_run.requests.Session") as factory:
+            factory.return_value.__enter__.return_value = session
+            download_pdf("https://www.kingphilip.org/fixture.pdf", self.output / "kp.pdf")
+            self.assertIn(
+                "PlainvilleTransparencyBot/1.0",
+                session.get.call_args.kwargs["headers"]["User-Agent"],
+            )
+            download_pdf(SELECT_URL, self.output / "town.pdf")
+            self.assertEqual(session.get.call_args.kwargs["headers"], {})

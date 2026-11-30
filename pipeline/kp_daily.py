@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import re
 import sqlite3
+import tempfile
 import uuid
 from collections import defaultdict
 from contextlib import closing
@@ -45,6 +47,37 @@ STATE_NAME = "kp-daily-state.json"
 REPORT_NAME = "kp-daily-report.json"
 NO_AGENDA = "An official agenda or packet is unavailable in the saved source set."
 RETAIN_MEDIA = timedelta(days=30)
+OCTOBER_PACKET_VERSIONS = {
+    "https://www.kingphilip.org/wp-content/uploads/2026/10/School-Committee-Meeting-101926.pdf":
+        "f0bfcf97237bd01c51ea62e1cc04290bb401fd50e87298d80ddcc8bad8f1cfee",
+    "https://www.kingphilip.org/wp-content/uploads/2026/10/School-Committee-Meeting-101926-pub-2.pdf":
+        "289a343e0de87a48da7a4d7400923258c648d0b447bf53c947b660613f6e5161",
+}
+
+
+def _verified_october_packet_rows(run, rows, fetch):
+    # November 30 review found identical scanned pages with different PDF metadata.
+    # Recheck both exact file versions before omitting the additional listing URL.
+    packets = [row for row in rows if _source_kind(row) == "packet"]
+    if len(packets) != 2 or {row["source_url"] for row in packets} != set(
+        OCTOBER_PACKET_VERSIONS
+    ):
+        return rows
+    try:
+        with tempfile.TemporaryDirectory() as workspace:
+            for index, row in enumerate(packets):
+                target = Path(workspace) / f"packet-{index}.pdf"
+                fetch(row["source_url"], target)
+                if hashlib.sha256(target.read_bytes()).hexdigest() != OCTOBER_PACKET_VERSIONS[
+                    row["source_url"]
+                ]:
+                    raise ValueError("October 19 packet version changed")
+    except Exception as exc:
+        run.report["warnings"].append(f"October 19 duplicate packet check: {exc}")
+        return rows
+    alias = next(url for url in OCTOBER_PACKET_VERSIONS if url.endswith("-pub-2.pdf"))
+    run.report["warnings"].append("October 19 verified duplicate packet listing omitted: " + alias)
+    return [row for row in rows if row["source_url"] != alias]
 
 
 def due_date(instant):
@@ -89,7 +122,9 @@ class DailyRun:
         self.save()
 
     def notice(self, key, message):
-        self.state["notices"].setdefault(key, {"message": message, "status": "pending"})
+        previous = self.state["notices"].get(key)
+        if previous is None or previous["message"] != message:
+            self.state["notices"][key] = {"message": message, "status": "pending"}
 
     def hold(self, key, message):
         self.report["held"][key] = message
@@ -599,6 +634,10 @@ def run_daily(
         with closing(get_db(str(local_db))) as db:
             _discover(run, db, local_db, importer, list_videos)
             meetings, documents, recordings = _groups(run, db)
+            if "2026-10-19" in documents:
+                documents["2026-10-19"] = _verified_october_packet_rows(
+                    run, documents["2026-10-19"], fetch
+                )
             today = instant.date().isoformat()
             for current in sorted(item for item in documents if item >= today):
                 _process_documents(

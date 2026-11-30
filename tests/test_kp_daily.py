@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -10,12 +11,56 @@ from pathlib import Path
 from unittest.mock import patch
 
 from api.automatic_summary import PREVIEW_ROOT, load_snapshot
-from pipeline.kp_daily import due_date
+from pipeline.kp_daily import OCTOBER_PACKET_VERSIONS, DailyRun, due_date
 from pipeline.terra_runner import atomic_json, single_writer
 from tests.phase3_fixture import DailyFixture
 
 
 class DailyTests(unittest.TestCase):
+    def test_october_packet_exception_through_daily_entry_point(self):
+        from tests.rehearse_phase1 import write_pdf
+
+        f = self.f
+        probe = f.source.parent / "probe.pdf"
+        write_pdf("fixture", probe)
+        digest = hashlib.sha256(probe.read_bytes()).hexdigest()
+        versions = dict.fromkeys(OCTOBER_PACKET_VERSIONS, digest)
+        for url in versions:
+            f.document("2026-10-19")
+            f.docs[-1].update(source_url=url, doc_type="Meeting Packet")
+        with patch("pipeline.kp_daily.OCTOBER_PACKET_VERSIONS", versions):
+            # Newly discovered archive rows become eligible after the first baseline.
+            docs, f.docs = f.docs, []
+            f.run()
+            f.docs = docs
+            result = f.run(1)
+            self.assertFalse(result["held"])
+            snapshot = self.snapshot(result)
+            self.assertEqual(len(snapshot.document_sources), 1)
+            self.assertFalse(snapshot.document_sources[0].url.endswith("-pub-2.pdf"))
+            self.assertFalse(f.run(2)["jobs"])
+            versions[next(iter(versions))] = "changed"
+            self.assertTrue(f.run(3)["held"])
+            versions[next(iter(versions))] = digest
+            f.document("2026-10-19", suffix="third")
+            f.docs[-1]["doc_type"] = "Meeting Packet"
+            self.assertTrue(f.run(4)["held"])
+
+    def test_changed_hold_reason_sends_once_after_previous_delivery(self):
+        f = self.f
+        state = {"start_date": "2026-11-28", "notices": {}, "failures": {}, "dependencies": {}}
+        run = DailyRun(f.output, state, f.now, f.start, {"pilot_ids": []})
+        f.output.mkdir()
+        run.hold("meeting:2026-10-19", "Date conflict")
+        run.finish(f.send)
+        run.hold("meeting:2026-10-19", "Multiple packet links")
+        self.assertEqual(state["notices"]["hold:meeting:2026-10-19"]["status"], "pending")
+        run.finish(f.send)
+        run.hold("meeting:2026-10-19", "Multiple packet links")
+        run.finish(f.send)
+        self.assertEqual(len(f.mail), 2)
+        self.assertIn("Multiple packet links", f.mail[1][0])
+
     def setUp(self):
         PREVIEW_ROOT.mkdir(parents=True, exist_ok=True)
         temp = tempfile.TemporaryDirectory(dir=PREVIEW_ROOT)

@@ -1,0 +1,49 @@
+{
+  "due_date": "2026-11-30",
+  "started_at": "2026-11-30T08:00:03.034726-05:00",
+  "discovery": {
+    "documents": {
+      "status": "success",
+      "found": 211,
+      "inserted": 3
+    },
+    "recordings": {
+      "status": "success",
+      "found": 10
+    }
+  },
+  "jobs": [],
+  "held": {
+    "meeting:2026-10-19": "King Philip 2026-10-19 has multiple packet links: https://www.kingphilip.org/wp-content/uploads/2026/10/School-Committee-Meeting-101926.pdf, https://www.kingphilip.org/wp-content/uploads/2026/10/School-Committee-Meeting-101926-pub-2.pdf"
+  },
+  "deferred": [],
+  "sources_skipped": 0,
+  "media_removed": [],
+  "warnings": [],
+  "status": "complete",
+  "finished_at": "2026-11-30T13:00:04.391619+00:00",
+  "failures": {
+    "document:218": {
+      "attempts": 1,
+      "last_day": "2026-11-30",
+      "stage": "document input",
+      "reason": "403 Client Error: Forbidden for url: https://www.kingphilip.org/wp-content/uploads/2025/03/KP-School-Committee-Minutes-September-23-2024-Approved.pdf",
+      "meeting_id": 218,
+      "body": "King Philip School Committee",
+      "meeting_date": "2024-09-23",
+      "status": "retry_next_day"
+    },
+    "document:219": {
+      "attempts": 1,
+      "last_day": "2026-11-30",
+      "stage": "document input",
+      "reason": "403 Client Error: Forbidden for url: https://www.kingphilip.org/wp-content/uploads/2025/03/September-23-22024-Agenda-Exhibits.pdf",
+      "meeting_id": 218,
+      "body": "King Philip School Committee",
+      "meeting_date": "2024-09-23",
+      "status": "retry_next_day"
+    }
+  },
+  "dependencies": {},
+  "pending_alerts": 0
+}
